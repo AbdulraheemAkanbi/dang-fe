@@ -1,0 +1,86 @@
+import {
+  BellRing,
+  BookOpen,
+  CalendarDays,
+  LayoutGrid,
+  Medal,
+  Settings,
+  ShieldUser,
+  ShoppingBag,
+  Users,
+  UsersRound,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
+
+export interface NavChild {
+  label: string;
+  href: string;
+}
+
+export interface NavItem {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  /** Expandable group (e.g. Community). */
+  children?: readonly NavChild[];
+}
+
+export interface NavSection {
+  id: string;
+  title?: string;
+  items: readonly NavItem[];
+}
+
+export const NAV_SECTIONS: readonly NavSection[] = [
+  { id: 'main', items: [{ label: 'Dashboard', href: '/dashboard', icon: LayoutGrid }] },
+  {
+    id: 'community',
+    title: 'Community & Content',
+    items: [
+      { label: 'Members', href: '/members', icon: Users },
+      {
+        label: 'Community',
+        href: '/community',
+        icon: UsersRound,
+        children: [
+          { label: 'Spaces', href: '/community/spaces' },
+          { label: 'Posts', href: '/community/posts' },
+          { label: 'Moderation', href: '/community/moderation' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'experience',
+    title: 'Experience',
+    items: [
+      { label: 'Learning Hub', href: '/learning-hub', icon: BookOpen },
+      { label: 'Events', href: '/events', icon: CalendarDays },
+    ],
+  },
+  {
+    id: 'business',
+    title: 'Business',
+    items: [
+      { label: 'Commerce', href: '/commerce', icon: ShoppingBag },
+      { label: 'Payments', href: '/payments', icon: Wallet },
+    ],
+  },
+  {
+    id: 'engagement',
+    title: 'Engagement',
+    items: [
+      { label: 'Notifications', href: '/notifications', icon: BellRing },
+      { label: 'Leaderboard', href: '/leaderboard', icon: Medal },
+    ],
+  },
+  {
+    id: 'admin',
+    title: 'Administration',
+    items: [
+      { label: 'Admin Users', href: '/admin-users', icon: ShieldUser },
+      { label: 'Settings', href: '/settings', icon: Settings },
+    ],
+  },
+];
