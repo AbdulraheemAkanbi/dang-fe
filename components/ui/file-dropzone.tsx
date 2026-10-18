@@ -15,6 +15,8 @@ interface FileDropzoneProps {
   error?: string | undefined;
   className?: string;
   existingUrl?: string | undefined;
+  /** Overrides the drop area's size/fill (defaults to a 240×168 tile). */
+  boxClassName?: string;
 }
 
 export function FileDropzone({
@@ -26,6 +28,7 @@ export function FileDropzone({
   error,
   className,
   existingUrl,
+  boxClassName,
 }: FileDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -65,7 +68,8 @@ export function FileDropzone({
             ? "border-brand-500 bg-brand-50"
             : error
             ? "border-danger"
-            : "border-gray-300"
+            : "border-gray-300",
+          boxClassName
         )}
       >
         {shown ? (

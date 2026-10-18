@@ -20,6 +20,8 @@ export const buttonVariants = cva(
         danger: "bg-danger text-white hover:bg-danger/90",
         "outline-brand":
           "border border-brand-500 bg-white text-brand-500 hover:bg-brand-50",
+        "outline-danger":
+          "border border-danger bg-white text-danger hover:bg-danger-soft",
         ghost: "text-ink-muted hover:bg-black/5",
       },
       size: {

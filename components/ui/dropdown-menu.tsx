@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -18,6 +19,8 @@ export interface DropdownMenuItem {
   icon?: ReactNode;
   tone?: "default" | "danger";
   disabled?: boolean;
+  /** Draw a separator above this item. */
+  divider?: boolean;
   onSelect: () => void;
 }
 
@@ -27,9 +30,13 @@ interface DropdownMenuProps {
   items: readonly DropdownMenuItem[];
   triggerClassName?: string;
   align?: "start" | "end";
+  /** `dark` for dark surfaces such as the live studio. */
+  theme?: "light" | "dark";
+  width?: number;
 }
 
 const MENU_WIDTH = 192;
+const ITEM_HEIGHT = 38;
 
 export function DropdownMenu({
   label,
@@ -37,9 +44,12 @@ export function DropdownMenu({
   items,
   triggerClassName,
   align = "end",
+  theme = "light",
+  width = MENU_WIDTH,
 }: DropdownMenuProps) {
   const [position, setPosition] = useState<{
-    top: number;
+    top?: number;
+    bottom?: number;
     left: number;
   } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -56,10 +66,13 @@ export function DropdownMenu({
     if (open) return close();
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const left = align === "end" ? rect.right - MENU_WIDTH : rect.left;
+    const left = align === "end" ? rect.right - width : rect.left;
+    // Open upwards when there isn't room below (e.g. toolbars at the bottom of the screen).
+    const estimated = items.length * ITEM_HEIGHT + 16;
+    const flip = rect.bottom + 6 + estimated > window.innerHeight && rect.top > estimated;
     setPosition({
-      top: rect.bottom + 6,
-      left: Math.max(8, Math.min(left, window.innerWidth - MENU_WIDTH - 8)),
+      ...(flip ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+      left: Math.max(8, Math.min(left, window.innerWidth - width - 8)),
     });
   };
 
@@ -129,14 +142,21 @@ export function DropdownMenu({
             onKeyDown={onMenuKeyDown}
             style={{
               top: position.top,
+              bottom: position.bottom,
               left: position.left,
-              width: MENU_WIDTH,
+              width,
             }}
-            className="fixed z-[100] rounded-xl border border-line bg-white p-1.5 shadow-lg"
+            className={cn(
+              "fixed z-[100] rounded-xl border p-1.5 shadow-lg",
+              theme === "dark" ? "border-white/10 bg-[#1b1d23] text-white" : "border-line bg-white"
+            )}
           >
             {items.map((item) => (
+              <Fragment key={item.id}>
+              {item.divider && (
+                <div role="separator" className={cn("my-1 h-px", theme === "dark" ? "bg-white/10" : "bg-line")} />
+              )}
               <button
-                key={item.id}
                 type="button"
                 role="menuitem"
                 disabled={item.disabled}
@@ -145,15 +165,20 @@ export function DropdownMenu({
                   item.onSelect();
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors focus:bg-surface-page disabled:opacity-40",
-                  item.tone === "danger"
-                    ? "text-danger hover:bg-danger-soft"
-                    : "text-ink hover:bg-surface-page"
+                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors disabled:opacity-40",
+                  theme === "dark"
+                    ? item.tone === "danger"
+                      ? "text-red-400 hover:bg-white/5 focus:bg-white/5"
+                      : "text-white hover:bg-white/5 focus:bg-white/5"
+                    : item.tone === "danger"
+                      ? "text-danger hover:bg-danger-soft focus:bg-surface-page"
+                      : "text-ink hover:bg-surface-page focus:bg-surface-page"
                 )}
               >
                 {item.icon}
                 {item.label}
               </button>
+              </Fragment>
             ))}
           </div>,
           document.body

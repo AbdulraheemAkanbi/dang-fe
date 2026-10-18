@@ -1,0 +1,346 @@
+import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
+import { createId } from "@/lib/id";
+import type { Paginated } from "@/types/common";
+import {
+  ADMIN_AUTHOR,
+  candidateStore,
+  memberStore,
+  overviewMock,
+  postStore,
+  spaceStore,
+  SPACE_COVER,
+} from "../data/mock";
+import { SPACE_CATEGORIES } from "../data/options";
+import type { MemberFilters } from "../schemas/member-filters.schema";
+import type { SpaceFilters } from "../schemas/space-filters.schema";
+import type {
+  CommunityOverview,
+  MemberCandidate,
+  MemberList,
+  MemberRole,
+  Space,
+  SpaceInput,
+  SpaceList,
+  SpacePost,
+  SpaceSidebar,
+  SpaceUpdate,
+  StatusCounts,
+} from "../type";
+
+const delay = (ms = 400): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+function findSpace(id: string): Space {
+  const space = spaceStore.find((s) => s.id === id);
+  if (!space) throw new ApiError(404, "Space not found");
+  return space;
+}
+
+function paginate<T>(all: T[], pageNo: number, pageSize: number): Paginated<T> {
+  const totalPages = Math.max(1, Math.ceil(all.length / pageSize));
+  const current = Math.min(pageNo, totalPages);
+  const start = (current - 1) * pageSize;
+  return {
+    items: all.slice(start, start + pageSize),
+    page: current,
+    pageSize,
+    totalItems: all.length,
+    totalPages,
+  };
+}
+
+/** Chip counts are computed from the data (search applied, status chip not), so they always add up. */
+function countByStatus<T>(
+  rows: T[],
+  isActive: (row: T) => boolean
+): StatusCounts {
+  const active = rows.filter(isActive).length;
+  return { all: rows.length, active, inactive: rows.length - active };
+}
+
+const matchesStatus = (
+  status: "all" | "active" | "inactive",
+  isActive: boolean
+): boolean => status === "all" || isActive === (status === "active");
+
+function syncCounts(space: Space): void {
+  const members = memberStore.get(space.id) ?? [];
+  space.memberCount = members.length;
+  space.moderatorCount = members.filter((m) => m.role === "moderator").length;
+  space.updatedAt = new Date().toISOString();
+}
+
+export const communityService = {
+  async getOverview(): Promise<CommunityOverview> {
+    if (!isMockMode) return apiRequest<CommunityOverview>("/spaces/overview");
+    await delay();
+    return overviewMock;
+  },
+
+  async listSpaces(filters: SpaceFilters): Promise<SpaceList> {
+    if (!isMockMode)
+      return apiRequest<SpaceList>("/spaces", { query: filters });
+    await delay(300);
+    const q = filters.search.toLowerCase();
+    const base = spaceStore.filter(
+      (s) =>
+        (!q || s.name.toLowerCase().includes(q)) &&
+        (!filters.category || s.category.id === filters.category)
+    );
+    const matches = base.filter((s) =>
+      matchesStatus(filters.status, s.isActive)
+    );
+    return {
+      ...paginate(matches, filters.page, filters.pageSize),
+      counts: countByStatus(base, (s) => s.isActive),
+    };
+  },
+
+  async getSpace(id: string): Promise<Space> {
+    if (!isMockMode) return apiRequest<Space>(`/spaces/${id}`);
+    await delay(250);
+    return { ...findSpace(id) };
+  },
+
+  async createSpace(input: SpaceInput): Promise<Space> {
+    if (!isMockMode)
+      return apiRequest<Space>("/spaces", { method: "POST", body: input });
+    await delay(500);
+    const now = new Date().toISOString();
+    const space: Space = {
+      id: createId(),
+      code: `SP-${String(spaceStore.length + 149).padStart(4, "0")}`,
+      name: input.name,
+      slug: input.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, ""),
+      description: input.description,
+      category: SPACE_CATEGORIES.find((c) => c.id === input.categoryId) ?? {
+        id: input.categoryId,
+        name: input.categoryId,
+      },
+      minimumTier: "free",
+      isActive: true,
+      coverUrl: SPACE_COVER,
+      coverFileName: "default-cover.jpg",
+      guidelines: [],
+      memberCount: 0,
+      moderatorCount: 0,
+      postCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      lastActivityAt: now,
+      createdBy: "Admin User",
+    };
+    spaceStore.unshift(space);
+    memberStore.set(space.id, []);
+    postStore.set(space.id, []);
+    return space;
+  },
+
+  async updateSpace(id: string, update: SpaceUpdate): Promise<Space> {
+    if (!isMockMode)
+      return apiRequest<Space>(`/spaces/${id}`, {
+        method: "PATCH",
+        body: update,
+      });
+    await delay(450);
+    const space = findSpace(id);
+    const { categoryId, ...rest } = update;
+    Object.assign(space, rest, { updatedAt: new Date().toISOString() });
+    if (categoryId)
+      space.category =
+        SPACE_CATEGORIES.find((c) => c.id === categoryId) ?? space.category;
+    return { ...space };
+  },
+
+  async deleteSpace(id: string): Promise<void> {
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${id}`, { method: "DELETE" });
+    await delay(450);
+    const index = spaceStore.findIndex((s) => s.id === id);
+    if (index === -1) throw new ApiError(404, "Space not found");
+    spaceStore.splice(index, 1);
+    memberStore.delete(id);
+    postStore.delete(id);
+  },
+
+  async listMembers(
+    spaceId: string,
+    filters: MemberFilters
+  ): Promise<MemberList> {
+    if (!isMockMode)
+      return apiRequest<MemberList>(`/spaces/${spaceId}/members`, {
+        query: filters,
+      });
+    await delay(300);
+    const q = filters.search.toLowerCase();
+    const base = (memberStore.get(spaceId) ?? []).filter(
+      (m) =>
+        m.role === filters.role &&
+        (!q ||
+          m.name.toLowerCase().includes(q) ||
+          m.username.toLowerCase().includes(q))
+    );
+    const matches = base.filter((m) =>
+      matchesStatus(filters.status, m.isActive)
+    );
+    return {
+      ...paginate(matches, filters.page, filters.pageSize),
+      counts: countByStatus(base, (m) => m.isActive),
+    };
+  },
+
+  async listCandidates(
+    spaceId: string,
+    search: string
+  ): Promise<MemberCandidate[]> {
+    if (!isMockMode)
+      return apiRequest<MemberCandidate[]>(`/spaces/${spaceId}/candidates`, {
+        query: { search },
+      });
+    await delay(200);
+    const q = search.toLowerCase();
+    return candidateStore.filter(
+      (c) =>
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.username.toLowerCase().includes(q)
+    );
+  },
+
+  async addMembers(
+    spaceId: string,
+    userIds: string[],
+    role: MemberRole
+  ): Promise<void> {
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${spaceId}/members`, {
+        method: "POST",
+        body: { userIds, role },
+      });
+    await delay(500);
+    const space = findSpace(spaceId);
+    const members = memberStore.get(spaceId) ?? [];
+    const now = new Date().toISOString();
+    for (const id of userIds) {
+      const candidate = candidateStore.find((c) => c.id === id);
+      if (!candidate) continue;
+      members.unshift({
+        id: createId(),
+        name: candidate.name,
+        username: candidate.username,
+        role,
+        isActive: true,
+        joinedAt: now,
+        ...(role === "moderator" ? { assignedAt: now } : {}),
+        lastActiveAt: now,
+      });
+    }
+    memberStore.set(spaceId, members);
+    syncCounts(space);
+  },
+
+  async removeMember(spaceId: string, memberId: string): Promise<void> {
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${spaceId}/members/${memberId}`, {
+        method: "DELETE",
+      });
+    await delay(350);
+    const space = findSpace(spaceId);
+    memberStore.set(
+      spaceId,
+      (memberStore.get(spaceId) ?? []).filter((m) => m.id !== memberId)
+    );
+    syncCounts(space);
+  },
+
+  async setMemberRole(
+    spaceId: string,
+    memberId: string,
+    role: MemberRole
+  ): Promise<void> {
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${spaceId}/members/${memberId}`, {
+        method: "PATCH",
+        body: { role },
+      });
+    await delay(350);
+    const space = findSpace(spaceId);
+    const member = (memberStore.get(spaceId) ?? []).find(
+      (m) => m.id === memberId
+    );
+    if (!member) throw new ApiError(404, "Member not found");
+    member.role = role;
+    if (role === "moderator") member.assignedAt = new Date().toISOString();
+    else delete member.assignedAt;
+    syncCounts(space);
+  },
+
+  async listPosts(spaceId: string): Promise<SpacePost[]> {
+    if (!isMockMode) return apiRequest<SpacePost[]>(`/spaces/${spaceId}/posts`);
+    await delay(300);
+    return [...(postStore.get(spaceId) ?? [])].sort(
+      (a, b) =>
+        Number(b.isPinned) - Number(a.isPinned) ||
+        b.createdAt.localeCompare(a.createdAt)
+    );
+  },
+
+  async createPost(spaceId: string, body: string): Promise<SpacePost> {
+    if (!isMockMode)
+      return apiRequest<SpacePost>(`/spaces/${spaceId}/posts`, {
+        method: "POST",
+        body: { body },
+      });
+    await delay(400);
+    const space = findSpace(spaceId);
+    const post: SpacePost = {
+      id: createId(),
+      spaceId,
+      author: ADMIN_AUTHOR,
+      body,
+      tag: `#${space.category.name}`,
+      createdAt: new Date().toISOString(),
+      isPinned: false,
+      likeCount: 0,
+      replyCount: 0,
+    };
+    postStore.set(spaceId, [post, ...(postStore.get(spaceId) ?? [])]);
+    space.postCount += 1;
+    return post;
+  },
+
+  async setPostPinned(
+    spaceId: string,
+    postId: string,
+    isPinned: boolean
+  ): Promise<void> {
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}`, {
+        method: "PATCH",
+        body: { is_pinned: isPinned },
+      });
+    await delay(250);
+    const post = (postStore.get(spaceId) ?? []).find((p) => p.id === postId);
+    if (!post) throw new ApiError(404, "Post not found");
+    post.isPinned = isPinned;
+  },
+
+  async getSidebar(spaceId: string): Promise<SpaceSidebar> {
+    if (!isMockMode)
+      return apiRequest<SpaceSidebar>(`/spaces/${spaceId}/summary`);
+    await delay(250);
+    findSpace(spaceId);
+    return {
+      pendingPosts: 0,
+      repliesToday: 34,
+      repliesChange: 18.2,
+      repliesSeries: [4, 6, 5, 7, 6, 8, 7, 10],
+      postsToday: 12,
+      postsChange: 18.2,
+      postsSeries: [3, 4, 4, 5, 4, 6, 6, 8],
+    };
+  },
+};

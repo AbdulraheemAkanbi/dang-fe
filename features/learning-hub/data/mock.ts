@@ -10,7 +10,8 @@ import type {
 } from "../types";
 import { CATEGORIES, INSTRUCTORS } from "./options";
 
-const THUMB = "/images/course-thumb.png";
+
+const THUMB = "/images/course-cover.png";
 
 const CATALOG = [
   { title: "Entrepreneurship Essentials", category: "finance" },

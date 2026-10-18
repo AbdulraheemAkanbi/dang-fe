@@ -99,3 +99,65 @@ export function formatSessionWhen(iso: string, now: Date = new Date()): string {
     return `Tomorrow, ${time}`;
   return `${p.day} ${p.month?.toLowerCase()} ${p.year}, ${time}`;
 }
+
+/** 2300 -> "2.3k", 424 -> "424" */
+export function formatCount(value: number): string {
+  if (value < 1000) return String(value);
+  return `${(value / 1000)
+    .toFixed(value >= 10_000 ? 0 : 1)
+    .replace(/\.0$/, "")}k`;
+}
+
+/** ISO -> "Jan 2026" */
+export function formatMonthYear(iso: string): string {
+  const p = dateParts(iso);
+  return `${p.month} ${p.year}`;
+}
+
+/** ISO -> "12 Mar 2025" */
+export function formatDayMonthYear(iso: string): string {
+  const p = dateParts(iso);
+  return `${p.day} ${p.month} ${p.year}`;
+}
+
+/** Compact feed timestamp: "now", "2m", "33m", "3h", "2d", "5w". */
+export function formatRelativeShort(
+  iso: string,
+  now: Date = new Date()
+): string {
+  const seconds = Math.max(
+    0,
+    Math.round((now.getTime() - new Date(iso).getTime()) / 1000)
+  );
+  if (seconds < 60) return "now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`;
+}
+
+/** Table-friendly: "Just now", "10 sec ago", "1hr ago", "Yesterday", "2 days ago", "1 month ago". */
+export function formatRelativeLong(
+  iso: string,
+  now: Date = new Date()
+): string {
+  const seconds = Math.max(
+    0,
+    Math.round((now.getTime() - new Date(iso).getTime()) / 1000)
+  );
+  if (seconds < 5) return "Just now";
+  if (seconds < 60) return `${seconds} sec ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}hr ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 2) return "Yesterday";
+  if (days < 30) return `${days} days ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} ${months === 1 ? "month" : "months"} ago`;
+  const years = Math.floor(days / 365);
+  return `${years} ${years === 1 ? "year" : "years"} ago`;
+}

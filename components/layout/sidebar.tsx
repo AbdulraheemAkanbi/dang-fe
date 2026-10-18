@@ -71,8 +71,12 @@ export function SidebarContent({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className={cn('flex h-16 items-center bg-white px-6', collapsed ? 'justify-center px-0' : 'justify-between')}>
-        {!collapsed && <Logo />}
+      <div className={cn('flex h-16 items-center border-b border-line bg-white px-6', collapsed ? 'justify-center px-0' : 'justify-between')}>
+        {!collapsed && (
+          <Link href="/dashboard" aria-label="Dang! dashboard" className="flex items-center">
+            <Logo size="md" />
+          </Link>
+        )}
         <button
           type="button"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -103,8 +107,9 @@ export function SidebarContent({ collapsed }: { collapsed: boolean }) {
       </nav>
 
       <div className="px-3 pb-6">
-        <button
-          type="button"
+        <Link
+          href="/login"
+          title={collapsed ? 'Logout' : undefined}
           className={cn(
             'flex h-10 w-full items-center gap-3 rounded-lg px-3 text-[15px] text-white/95 hover:bg-white/10',
             collapsed && 'justify-center px-0',
@@ -112,7 +117,7 @@ export function SidebarContent({ collapsed }: { collapsed: boolean }) {
         >
           <LogOut className="size-[18px]" aria-hidden />
           {!collapsed && 'Logout'}
-        </button>
+        </Link>
       </div>
     </div>
   );

@@ -1,0 +1,286 @@
+"use client";
+
+import {
+  ArrowDownUp,
+  BellRing,
+  BookOpen,
+  CalendarDays,
+  LayoutGrid,
+  UsersRound,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { SearchInput } from "@/components/ui/search-input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ViewToggle, type ViewMode } from "@/components/ui/view-toggle";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { cn } from "@/lib/cn";
+import { formatRelativeLong } from "@/lib/format";
+import { useMarkNotificationsRead, useNotifications } from "../hooks/use-notifications";
+import type { AppNotification, NotificationCategory, NotificationFilters, NotificationSort } from "../types";
+import { NotificationsHeader } from "./notifications-header";
+
+const CATEGORY: Record<NotificationCategory, { label: string; icon: LucideIcon; tint: string }> = {
+  members: { label: "Members", icon: UsersRound, tint: "bg-blue-600" },
+  payments: { label: "Payments", icon: Wallet, tint: "bg-orange-400" },
+  "learning-hub": { label: "Learning hub", icon: BookOpen, tint: "bg-emerald-500" },
+  spaces: { label: "Spaces", icon: LayoutGrid, tint: "bg-pink-600" },
+  events: { label: "Events", icon: CalendarDays, tint: "bg-violet-600" },
+};
+
+const TABS: { value: NotificationFilters["category"]; label: string }[] = [
+  { value: "all", label: "All" },
+  ...(Object.keys(CATEGORY) as NotificationCategory[]).map((c) => ({ value: c, label: CATEGORY[c].label })),
+];
+
+const SORT_LABEL: Record<NotificationSort, string> = { newest: "Newest", oldest: "Oldest" };
+
+const TIME_ZONE = "Africa/Lagos";
+const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(d);
+
+function groupLabel(iso: string, now = new Date()): string {
+  const key = dayKey(new Date(iso));
+  if (key === dayKey(now)) return "Today";
+  if (key === dayKey(new Date(now.getTime() - 86_400_000))) return "Yesterday";
+  return new Date(iso).toLocaleDateString("en-US", { timeZone: TIME_ZONE, month: "short", day: "numeric", year: "numeric" });
+}
+
+function groupByDay(items: AppNotification[]): { label: string; items: AppNotification[] }[] {
+  const groups: { label: string; items: AppNotification[] }[] = [];
+  for (const n of items) {
+    const label = groupLabel(n.createdAt);
+    const last = groups.at(-1);
+    if (last?.label === label) last.items.push(n);
+    else groups.push({ label, items: [n] });
+  }
+  return groups;
+}
+
+interface ItemProps {
+  n: AppNotification;
+  selected: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+  connector: boolean;
+}
+
+function NotificationRow({ n, selected, onToggle, onOpen, connector }: ItemProps) {
+  const { icon: Icon, tint } = CATEGORY[n.category];
+  return (
+    <li className="relative flex items-start gap-4 px-4 py-3 sm:px-5">
+      <Checkbox aria-label={`Select “${n.title}”`} checked={selected} onChange={onToggle} className="mt-2.5" />
+      <span className="relative flex flex-col items-center">
+        <span className={cn("flex size-8 items-center justify-center rounded-full text-white", tint)}>
+          <Icon className="size-4" aria-hidden />
+        </span>
+        {connector && <span aria-hidden className="absolute top-9 h-[calc(100%+12px)] w-px border-l border-dashed border-line" />}
+      </span>
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+        <span className={cn("block text-sm", n.read ? "font-medium text-ink-muted" : "font-semibold text-ink")}>
+          {n.title}
+        </span>
+        <span className="mt-0.5 block text-[13px] text-ink-muted">{n.body}</span>
+      </button>
+      <span className="flex shrink-0 items-center gap-2 pt-0.5 text-xs text-ink-muted">
+        <time dateTime={n.createdAt}>{formatRelativeLong(n.createdAt)}</time>
+        <span
+          aria-label={n.read ? "Read" : "Unread"}
+          className={cn("size-2 rounded-full", n.read ? "bg-transparent" : "bg-success-accent")}
+        />
+      </span>
+    </li>
+  );
+}
+
+function NotificationTile({ n, selected, onToggle, onOpen }: Omit<ItemProps, "connector">) {
+  const { icon: Icon, tint, label } = CATEGORY[n.category];
+  return (
+    <li className={cn("rounded-lg border p-4", n.read ? "border-line" : "border-brand-100 bg-brand-50/40")}>
+      <div className="flex items-center gap-3">
+        <Checkbox aria-label={`Select “${n.title}”`} checked={selected} onChange={onToggle} />
+        <span className={cn("flex size-8 items-center justify-center rounded-full text-white", tint)}>
+          <Icon className="size-4" aria-hidden />
+        </span>
+        <span className="text-xs text-ink-subtle">{label}</span>
+        {!n.read && <span aria-label="Unread" className="ml-auto size-2 rounded-full bg-success-accent" />}
+      </div>
+      <button type="button" onClick={onOpen} className="mt-3 block text-left">
+        <span className="block text-sm font-semibold">{n.title}</span>
+        <span className="mt-1 block text-[13px] text-ink-muted">{n.body}</span>
+      </button>
+      <time dateTime={n.createdAt} className="mt-3 block text-xs text-ink-subtle">
+        {formatRelativeLong(n.createdAt)}
+      </time>
+    </li>
+  );
+}
+
+export function NotificationsScreen() {
+  const [category, setCategory] = useState<NotificationFilters["category"]>("all");
+  const [sort, setSort] = useState<NotificationSort>("newest");
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<ViewMode>("list");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const debouncedSearch = useDebouncedValue(search);
+  const { data, isLoading, isError, refetch } = useNotifications({ category, sort, search: debouncedSearch });
+  const markRead = useMarkNotificationsRead();
+  const groups = useMemo(() => groupByDay(data?.items ?? []), [data]);
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const open = (n: AppNotification) => {
+    if (!n.read) markRead.mutate([n.id]);
+  };
+
+  return (
+    <div className="space-y-5">
+      <NotificationsHeader />
+
+      <div role="tablist" aria-label="Notification category" className="flex w-full max-w-[1152px] flex-wrap gap-[22px]">
+        {TABS.map((tab) => {
+          const active = category === tab.value;
+          const count = data?.unread[tab.value] ?? 0;
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setCategory(tab.value);
+                setSelected(new Set());
+              }}
+              className={cn(
+                "flex h-10 min-w-[140px] flex-1 items-center gap-2 rounded-lg border px-3 text-sm transition-colors",
+                active ? "border-brand-100 bg-brand-50 font-medium text-ink" : "border-line bg-white text-ink hover:bg-surface-page"
+              )}
+            >
+              <BellRing className="size-4 shrink-0" aria-hidden />
+              {tab.label}
+              {count > 0 && (
+                <span
+                  className={cn(
+                    "ml-auto rounded-md px-1.5 text-[11px] font-semibold leading-5",
+                    tab.value === "all" ? "bg-danger text-white" : "bg-brand-50 text-brand-500"
+                  )}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchInput
+          aria-label="Search notifications"
+          placeholder="Search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          wrapperClassName="min-w-[220px] flex-1"
+        />
+        <ViewToggle value={view} onChange={setView} />
+        <DropdownMenu
+          label="Sort notifications"
+          triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm text-ink hover:bg-surface-page"
+          trigger={
+            <>
+              <ArrowDownUp className="size-4" aria-hidden /> Sort By : {SORT_LABEL[sort]}
+            </>
+          }
+          items={(Object.keys(SORT_LABEL) as NotificationSort[]).map((s) => ({
+            id: s,
+            label: SORT_LABEL[s],
+            onSelect: () => setSort(s),
+          }))}
+        />
+      </div>
+
+      {selected.size > 0 && (
+        <div className="flex items-center justify-between rounded-lg border border-brand-100 bg-brand-50 px-4 py-2 text-sm">
+          <span>{selected.size} selected</span>
+          <div className="flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              Clear
+            </Button>
+            <Button
+              size="sm"
+              loading={markRead.isPending}
+              onClick={() => markRead.mutate([...selected], { onSuccess: () => setSelected(new Set()) })}
+            >
+              Mark as read
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Card className="py-3">
+        {isError ? (
+          <div role="alert" className="px-5 py-12 text-center text-sm text-danger">
+            Couldn&apos;t load notifications.{" "}
+            <button type="button" onClick={() => refetch()} className="font-medium underline">
+              Retry
+            </button>
+          </div>
+        ) : isLoading ? (
+          <div className="space-y-4 px-5 py-2">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-12" />
+            ))}
+          </div>
+        ) : groups.length === 0 ? (
+          <p className="px-5 py-16 text-center text-sm text-ink-subtle">
+            {search ? "No notifications match your search." : "You're all caught up."}
+          </p>
+        ) : (
+          groups.map((group, gi) => (
+            <Fragment key={group.label}>
+              <h2 className={cn("mx-4 inline-block rounded-md bg-surface-page px-2.5 py-1 text-xs text-ink sm:mx-5", gi > 0 && "mt-5")}>
+                {group.label}
+              </h2>
+              {view === "list" ? (
+                <ul>
+                  {group.items.map((n, i) => (
+                    <NotificationRow
+                      key={n.id}
+                      n={n}
+                      selected={selected.has(n.id)}
+                      onToggle={() => toggle(n.id)}
+                      onOpen={() => open(n)}
+                      connector={i < group.items.length - 1}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <ul className="grid gap-4 px-4 py-3 sm:grid-cols-2 sm:px-5 xl:grid-cols-3">
+                  {group.items.map((n) => (
+                    <NotificationTile
+                      key={n.id}
+                      n={n}
+                      selected={selected.has(n.id)}
+                      onToggle={() => toggle(n.id)}
+                      onOpen={() => open(n)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </Fragment>
+          ))
+        )}
+      </Card>
+    </div>
+  );
+}
+

@@ -10,6 +10,7 @@ const iconTile = cva('flex size-12 items-center justify-center rounded-lg text-w
       brand: 'bg-brand-500',
       success: 'bg-success-accent',
       pink: 'bg-pink-accent',
+      warning: 'bg-[#f0a30a]',
     },
   },
   defaultVariants: { tone: 'brand' },
