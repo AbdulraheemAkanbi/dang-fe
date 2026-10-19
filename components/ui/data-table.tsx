@@ -18,6 +18,8 @@ interface DataTableProps<TRow> {
   skeletonRows?: number;
   emptyState?: ReactNode;
   className?: string;
+  /** Minimum table width before it scrolls horizontally (px). */
+  minWidth?: number;
 }
 
 /** Generic, strictly-typed table. Columns are declared once per screen as `DataTableColumn<Row>[]`. */
@@ -29,10 +31,11 @@ export function DataTable<TRow>({
   skeletonRows = 5,
   emptyState,
   className,
+  minWidth = 720,
 }: DataTableProps<TRow>) {
   return (
     <div className={cn('overflow-x-auto', className)}>
-      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+      <table className="w-full border-collapse text-left text-sm" style={{ minWidth }}>
         <thead>
           <tr className="bg-surface-page">
             {columns.map((col) => (

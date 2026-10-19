@@ -2,10 +2,10 @@ import type { ChatMessage, Participant } from "./meeting-panel";
 
 /** Mock room roster until the streaming SDK supplies real peers. */
 export const MOCK_PEERS: Omit<Participant, "id">[] = [
-  { name: "Maria (Guest)", role: "on-stage", handRaised: false, micOn: true, camOn: true, avatarUrl: "/images/signin-image-18.jpg" },
+  { name: "Maria (Guest)", role: "on-stage", handRaised: false, micOn: true, camOn: true, avatarUrl: "/images/maria-guest.jpg" },
   { name: "Aderonke", role: "on-stage", handRaised: false, micOn: false, camOn: true, avatarUrl: "/images/signin-image-12.jpg" },
   { name: "Katerine", role: "on-stage", handRaised: false, micOn: true, camOn: false },
-  { name: "Shola", role: "on-stage", handRaised: false, micOn: true, camOn: true, avatarUrl: "/images/signin-image-3.png" },
+  { name: "Shola", role: "on-stage", handRaised: false, micOn: true, camOn: true, avatarUrl: "/images/shola-live-event.jpg" },
   { name: "Ife", role: "on-stage", handRaised: false, micOn: true, camOn: true, avatarUrl: "/images/signin-image-4.png" },
   { name: "Alleluia", role: "on-stage", handRaised: false, micOn: true, camOn: false },
   { name: "Motope", role: "on-stage", handRaised: false, micOn: true, camOn: true, avatarUrl: "/images/signin-image-14.png" },
