@@ -370,12 +370,14 @@ export const communityService = {
   async moderatePost(
     spaceId: string,
     postId: string,
-    decision: ModerationDecision
+    decision: ModerationDecision,
+    /** Optional note shown to the author when a post is rejected. */
+    reason?: string
   ): Promise<void> {
     if (!isMockMode)
       return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/moderation`, {
         method: "POST",
-        body: { decision },
+        body: { decision, reason },
       });
     await delay(400);
     const space = findSpace(spaceId);

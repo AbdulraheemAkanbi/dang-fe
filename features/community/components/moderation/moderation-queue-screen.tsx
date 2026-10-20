@@ -18,7 +18,9 @@ import { useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { Textarea } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -122,12 +124,10 @@ function AuthorLine({ author, at }: { author: PostAuthor; at: string }) {
 
 function PostDetails({
   post,
-  pending,
   onClose,
   onDecide,
 }: {
   post: PendingPost;
-  pending: ModerationDecision | undefined;
   onClose: () => void;
   onDecide: (decision: ModerationDecision) => void;
 }) {
@@ -206,16 +206,12 @@ function PostDetails({
           <Button
             variant="outline-danger"
             leftIcon={<X className="size-3.5" aria-hidden />}
-            loading={pending === "reject"}
-            disabled={pending !== undefined}
             onClick={() => onDecide("reject")}
           >
             Reject
           </Button>
           <Button
             leftIcon={<Check className="size-3.5" aria-hidden />}
-            loading={pending === "approve"}
-            disabled={pending !== undefined}
             onClick={() => onDecide("approve")}
           >
             Approve
@@ -231,6 +227,60 @@ function PostDetails({
   );
 }
 
+const REASON_MAX = 280;
+
+function ModerationDialog({
+  confirm,
+  loading,
+  onConfirm,
+  onCancel,
+}: {
+  confirm: { post: PendingPost; decision: ModerationDecision } | null;
+  loading: boolean;
+  onConfirm: (reason: string) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const isReject = confirm?.decision === "reject";
+  const name = confirm?.post.author.name ?? "this member";
+
+  return (
+    <ConfirmDialog
+      open={confirm !== null}
+      tone={isReject ? "danger" : "primary"}
+      title={isReject ? "Reject this post?" : "Approve this post?"}
+      description={
+        isReject
+          ? `${name}’s post will be removed from the queue and won’t be published in this space. This can’t be undone.`
+          : `${name}’s post will be published to the feed and visible to all members in this space.`
+      }
+      confirmLabel={isReject ? "Reject post" : "Approve post"}
+      loading={loading}
+      onConfirm={() => onConfirm(reason.trim())}
+      onCancel={onCancel}
+    >
+      {isReject && (
+        <label className="block text-sm">
+          <span className="font-medium">
+            Reason <span className="font-normal text-ink-subtle">(optional)</span>
+          </span>
+          <Textarea
+            rows={3}
+            maxLength={REASON_MAX}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Let the member know why their post wasn’t approved…"
+            className="mt-1.5 py-2"
+          />
+          <span className="mt-1 block text-right text-xs text-ink-subtle">
+            {reason.length}/{REASON_MAX}
+          </span>
+        </label>
+      )}
+    </ConfirmDialog>
+  );
+}
+
 export function ModerationQueueScreen({ spaceId }: { spaceId: string }) {
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
@@ -242,6 +292,10 @@ export function ModerationQueueScreen({ spaceId }: { spaceId: string }) {
   const toast = useToastStore((s) => s.push);
   // undefined = follow the first post; null = the admin closed the panel.
   const [selectedId, setSelectedId] = useState<string | null | undefined>();
+  const [confirm, setConfirm] = useState<{
+    post: PendingPost;
+    decision: ModerationDecision;
+  } | null>(null);
 
   const selected =
     selectedId === null
@@ -249,10 +303,16 @@ export function ModerationQueueScreen({ spaceId }: { spaceId: string }) {
       : (data?.find((p) => p.id === selectedId) ?? data?.[0]);
 
   const decide = (post: PendingPost, decision: ModerationDecision) =>
+    setConfirm({ post, decision });
+
+  const submit = (reason: string) => {
+    if (!confirm) return;
+    const { post, decision } = confirm;
     moderate.mutate(
-      { postId: post.id, decision },
+      { postId: post.id, decision, reason: reason || undefined },
       {
         onSuccess: () => {
+          setConfirm(null);
           setSelectedId(undefined);
           toast({
             tone: "success",
@@ -271,11 +331,7 @@ export function ModerationQueueScreen({ spaceId }: { spaceId: string }) {
           }),
       }
     );
-
-  const pendingDecision =
-    moderate.isPending && moderate.variables.postId === selected?.id
-      ? moderate.variables.decision
-      : undefined;
+  };
 
   return (
     <div className="space-y-5">
@@ -348,13 +404,21 @@ export function ModerationQueueScreen({ spaceId }: { spaceId: string }) {
           <div className="order-first xl:order-none">
             <PostDetails
               post={selected}
-              pending={pendingDecision}
               onClose={() => setSelectedId(null)}
               onDecide={(decision) => decide(selected, decision)}
             />
           </div>
         )}
       </div>
+
+      <ModerationDialog
+        // Remount per post so the reason field starts empty each time.
+        key={confirm ? `${confirm.post.id}-${confirm.decision}` : "closed"}
+        confirm={confirm}
+        loading={moderate.isPending}
+        onConfirm={submit}
+        onCancel={() => setConfirm(null)}
+      />
     </div>
   );
 }

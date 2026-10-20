@@ -158,6 +158,11 @@ export const usePinPost = (id: string) =>
 
 export const useModeratePost = (id: string) =>
   useCommunityMutation(
-    (vars: { postId: string; decision: ModerationDecision }) =>
-      communityService.moderatePost(id, vars.postId, vars.decision)
+    (vars: { postId: string; decision: ModerationDecision; reason?: string }) =>
+      communityService.moderatePost(
+        id,
+        vars.postId,
+        vars.decision,
+        vars.reason
+      )
   );
