@@ -1,4 +1,4 @@
-import { LiveSessionsPage } from "../../../live/components/live-sessions-page";
+import { LiveSessionsPage } from "@/app/(dashboard)/community/live/components/live-sessions-page";
 
 export default async function SpaceLiveSessionsPage({
   params,

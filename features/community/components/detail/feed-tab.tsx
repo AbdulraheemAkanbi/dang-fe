@@ -24,6 +24,7 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
 import { CURRENT_ADMIN } from "@/config/current-admin";
+import { cn } from "@/lib/cn";
 import { formatRelativeShort } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
 import {
@@ -146,7 +147,9 @@ function PostCard({
               ]}
             />
           </div>
-          <p className="mt-1 text-sm leading-6">{post.body}</p>
+          <p className="mt-1 whitespace-pre-line text-sm leading-6">
+            {post.body}
+          </p>
           <span className="mt-2 inline-block rounded bg-brand-50 px-2 py-0.5 text-xs text-brand-500">
             {post.tag}
           </span>
@@ -169,27 +172,61 @@ function PostCard({
   );
 }
 
+/** Orange while posts await approval, lavender once the queue is empty. */
+function ModerationQueueLink({
+  spaceId,
+  pending,
+}: {
+  spaceId: string;
+  pending: number;
+}) {
+  const hasPending = pending > 0;
+  return (
+    <Link
+      href={`/community/spaces/${spaceId}/moderation`}
+      className={cn(
+        "flex items-center gap-3 rounded-card border p-3 transition-colors",
+        hasPending
+          ? "border-[#fbe1da] bg-[#fef1ee] hover:bg-[#fde6e0]"
+          : "border-line bg-brand-50/60 hover:bg-brand-50"
+      )}
+    >
+      <span
+        className={cn(
+          "flex size-10 items-center justify-center rounded-full",
+          hasPending
+            ? "bg-[#fcdcd4] text-[#e5533d]"
+            : "bg-brand-100 text-brand-500"
+        )}
+      >
+        <Layers className="size-5" aria-hidden />
+      </span>
+      <span className="flex-1">
+        <span className="block text-sm font-medium">Moderation Queue</span>
+        <span
+          className={cn(
+            "block text-xs",
+            hasPending ? "text-[#e5533d]" : "text-ink-muted"
+          )}
+        >
+          {pending} pending {pending === 1 ? "post" : "posts"}
+        </span>
+      </span>
+      <ChevronRight className="size-5" aria-hidden />
+    </Link>
+  );
+}
+
 export function Sidebar({ spaceId }: { spaceId: string }) {
   const { data: space } = useSpace(spaceId);
   const { data: summary } = useSpaceSidebar(spaceId);
 
   return (
     <aside className="space-y-4">
-      <Link
-        href="/community/moderation"
-        className="flex items-center gap-3 rounded-card border border-line bg-brand-50/60 p-3 hover:bg-brand-50"
-      >
-        <span className="flex size-10 items-center justify-center rounded-full bg-brand-100 text-brand-500">
-          <Layers className="size-5" aria-hidden />
-        </span>
-        <span className="flex-1">
-          <span className="block text-sm font-medium">Moderation Queue</span>
-          <span className="block text-xs text-ink-muted">
-            {summary?.pendingPosts ?? 0} pending posts
-          </span>
-        </span>
-        <ChevronRight className="size-5" aria-hidden />
-      </Link>
+      <ModerationQueueLink
+        spaceId={spaceId}
+        pending={summary?.pendingPosts ?? 0}
+      />
 
       <Card>
         <CardHeader title="About this space" className="border-b border-line" />

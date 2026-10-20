@@ -7,7 +7,12 @@ import {
 import { communityService } from "../api/community.service";
 import type { MemberFilters } from "../schemas/member-filters.schema";
 import type { SpaceFilters } from "../schemas/space-filters.schema";
-import type { MemberRole, SpaceInput, SpaceUpdate } from "../type";
+import type {
+  MemberRole,
+  ModerationDecision,
+  SpaceInput,
+  SpaceUpdate,
+} from "../type";
 
 export const communityKeys = {
   all: ["community"] as const,
@@ -20,6 +25,8 @@ export const communityKeys = {
   candidates: (id: string, search: string) =>
     [...communityKeys.all, "space", id, "candidates", search] as const,
   posts: (id: string) => [...communityKeys.all, "space", id, "posts"] as const,
+  pending: (id: string, search: string) =>
+    [...communityKeys.all, "space", id, "pending", search] as const,
   sidebar: (id: string) =>
     [...communityKeys.all, "space", id, "sidebar"] as const,
 };
@@ -70,6 +77,14 @@ export function useSpacePosts(id: string) {
   return useQuery({
     queryKey: communityKeys.posts(id),
     queryFn: () => communityService.listPosts(id),
+  });
+}
+
+export function usePendingPosts(id: string, search: string) {
+  return useQuery({
+    queryKey: communityKeys.pending(id, search),
+    queryFn: () => communityService.listPendingPosts(id, search),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -139,4 +154,10 @@ export const useCreatePost = (id: string) =>
 export const usePinPost = (id: string) =>
   useCommunityMutation((vars: { postId: string; isPinned: boolean }) =>
     communityService.setPostPinned(id, vars.postId, vars.isPinned)
+  );
+
+export const useModeratePost = (id: string) =>
+  useCommunityMutation(
+    (vars: { postId: string; decision: ModerationDecision }) =>
+      communityService.moderatePost(id, vars.postId, vars.decision)
   );

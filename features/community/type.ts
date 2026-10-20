@@ -114,14 +114,44 @@ export interface MemberCandidate {
 export interface SpacePost {
   id: string;
   spaceId: string;
-  author: { id: string; name: string; role: MemberRole; avatarUrl?: string };
+  author: PostAuthor;
   body: string;
   tag: string;
+  imageUrl?: string;
   createdAt: string;
   isPinned: boolean;
   likeCount: number;
   replyCount: number;
 }
+
+export interface PostAuthor {
+  id: string;
+  name: string;
+  role: MemberRole;
+  avatarUrl?: string;
+}
+
+export interface PendingReply {
+  id: string;
+  author: PostAuthor;
+  body: string;
+  createdAt: string;
+}
+
+/** A member post held for moderator approval before it appears in the feed. */
+export interface PendingPost {
+  id: string;
+  spaceId: string;
+  author: PostAuthor;
+  body: string;
+  tag: string;
+  imageUrl?: string;
+  createdAt: string;
+  /** Follow-up messages the author added to the same post. */
+  thread: PendingReply[];
+}
+
+export type ModerationDecision = "approve" | "reject";
 
 export interface SpaceSidebar {
   pendingPosts: number;

@@ -6,6 +6,7 @@ import {
   SpaceMember,
   MemberCandidate,
   SpacePost,
+  PendingPost,
   CommunityOverview,
 } from "../type";
 
@@ -240,6 +241,48 @@ export const postStore = new Map<string, SpacePost[]>(
         isPinned: i === 0,
         likeCount: 112,
         replyCount: 26,
+      };
+    });
+    return [space.id, posts];
+  })
+);
+
+export const MODERATION_IMAGE = "/images/moderation-savings.svg";
+
+const PENDING_BODY =
+  "I’ve been learning how to be more intentional with money and would love to hear how other members approach saving and investing. Any tips?";
+
+/** Every second space starts with an empty queue so both sidebar states are reachable. */
+export const pendingStore = new Map<string, PendingPost[]>(
+  spaceStore.map((space, s) => {
+    const count = [5, 0, 3, 0][s % 4] ?? 0;
+    const posts: PendingPost[] = Array.from({ length: count }, (_, i) => {
+      const name = NAMES[(i * 3 + s) % NAMES.length] ?? "Aisha Aminu";
+      const author = {
+        id: `pending-author-${s}-${i}`,
+        name,
+        role: "member" as const,
+      };
+      return {
+        id: `${space.id}-pending-${i + 1}`,
+        spaceId: space.id,
+        author,
+        body:
+          i === 0
+            ? PENDING_BODY
+            : "Let’s talk about the incredible power of perseverance and how it can change your life. 🚀",
+        tag: `#${space.category.name}`,
+        imageUrl: i % 2 === 0 ? MODERATION_IMAGE : undefined,
+        createdAt: ago(0.2 + i * 0.4),
+        thread:
+          i === 0
+            ? [1, 2].map((n) => ({
+                id: `${space.id}-pending-${i + 1}-reply-${n}`,
+                author,
+                body: PENDING_BODY,
+                createdAt: ago(0.2),
+              }))
+            : [],
       };
     });
     return [space.id, posts];

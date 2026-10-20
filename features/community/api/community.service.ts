@@ -6,6 +6,7 @@ import {
   candidateStore,
   memberStore,
   overviewMock,
+  pendingStore,
   postStore,
   spaceStore,
   SPACE_COVER,
@@ -18,6 +19,8 @@ import type {
   MemberCandidate,
   MemberList,
   MemberRole,
+  ModerationDecision,
+  PendingPost,
   Space,
   SpaceInput,
   SpaceList,
@@ -334,7 +337,7 @@ export const communityService = {
     await delay(250);
     findSpace(spaceId);
     return {
-      pendingPosts: 0,
+      pendingPosts: (pendingStore.get(spaceId) ?? []).length,
       repliesToday: 34,
       repliesChange: 18.2,
       repliesSeries: [4, 6, 5, 7, 6, 8, 7, 10],
@@ -342,5 +345,62 @@ export const communityService = {
       postsChange: 18.2,
       postsSeries: [3, 4, 4, 5, 4, 6, 6, 8],
     };
+  },
+
+  async listPendingPosts(
+    spaceId: string,
+    search: string
+  ): Promise<PendingPost[]> {
+    if (!isMockMode)
+      return apiRequest<PendingPost[]>(
+        `/spaces/${spaceId}/posts/pending?search=${encodeURIComponent(search)}`
+      );
+    await delay(300);
+    findSpace(spaceId);
+    const q = search.trim().toLowerCase();
+    return (pendingStore.get(spaceId) ?? []).filter(
+      (p) =>
+        !q ||
+        p.author.name.toLowerCase().includes(q) ||
+        p.body.toLowerCase().includes(q) ||
+        p.thread.some((r) => r.body.toLowerCase().includes(q))
+    );
+  },
+
+  async moderatePost(
+    spaceId: string,
+    postId: string,
+    decision: ModerationDecision
+  ): Promise<void> {
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/moderation`, {
+        method: "POST",
+        body: { decision },
+      });
+    await delay(400);
+    const space = findSpace(spaceId);
+    const queue = pendingStore.get(spaceId) ?? [];
+    const post = queue.find((p) => p.id === postId);
+    if (!post) throw new ApiError(404, "Post not found");
+    pendingStore.set(
+      spaceId,
+      queue.filter((p) => p.id !== postId)
+    );
+    if (decision === "approve") {
+      const approved: SpacePost = {
+        id: post.id,
+        spaceId,
+        author: post.author,
+        body: [post.body, ...post.thread.map((r) => r.body)].join("\n\n"),
+        tag: post.tag,
+        imageUrl: post.imageUrl,
+        createdAt: new Date().toISOString(),
+        isPinned: false,
+        likeCount: 0,
+        replyCount: 0,
+      };
+      postStore.set(spaceId, [approved, ...(postStore.get(spaceId) ?? [])]);
+      space.postCount += 1;
+    }
   },
 };
