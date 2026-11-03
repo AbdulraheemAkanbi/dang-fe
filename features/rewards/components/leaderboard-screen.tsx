@@ -20,6 +20,7 @@ import { useToastStore } from "@/stores/toast-store";
 import { useAdjustPoints, useLeaderboard } from "../hooks/use-rewards";
 import type { LeaderEntry, LeaderFilters, LeaderSort } from "../types";
 import { Podium } from "./podium";
+import { ShareTopMembersButton } from "./share-top-members";
 
 const SORT_LABEL: Record<LeaderSort, string> = { rank: "Rank", points: "Points", streak: "Streak", movement: "Movement" };
 const MEDAL = ["🥇", "🥈", "🥉"];
@@ -114,7 +115,10 @@ export function LeaderboardScreen() {
   return (
     <div className="space-y-6">
       <Card className="overflow-hidden">
-        <h2 className="px-5 pt-5 text-[15px] font-medium">Top Members this Month</h2>
+        <div className="flex items-center justify-between gap-3 px-5 pt-5">
+          <h2 className="text-[15px] font-medium">Top Members this Month</h2>
+          <ShareTopMembersButton top={top.data?.items} />
+        </div>
         <Podium top={top.data?.items} className="mx-auto max-w-[1000px] pt-4" />
       </Card>
       <Card>

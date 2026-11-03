@@ -38,7 +38,7 @@ const STEPS: { title: string; fields: FieldPath<Values>[] }[] = [
     title: "Schedule & Access",
     fields: ["startDate", "startTime", "endDate", "endTime", "price", "timezone", "registration", "capacity", "visibility"],
   },
-  { title: "Media & Publish", fields: ["tags", "cohosts", "speakerDescription", "notify", "publish"] },
+  { title: "Media & Publish", fields: ["tags", "cohosts", "moderators", "speakerDescription", "notify", "publish"] },
 ];
 
 const DEFAULTS: Partial<Values> = {
@@ -57,6 +57,7 @@ const DEFAULTS: Partial<Values> = {
   visibility: "members",
   tags: "",
   cohosts: [{ name: "" }],
+  moderators: [{ name: "" }],
   speakerDescription: "",
   notify: true,
   publish: "published",
@@ -97,6 +98,7 @@ function Body({ onClose }: { onClose: () => void }) {
     formState: { errors },
   } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: DEFAULTS, mode: "onTouched" });
   const cohosts = useFieldArray({ control, name: "cohosts" });
+  const moderators = useFieldArray({ control, name: "moderators" });
 
   const next = async () => {
     if (!(await trigger(STEPS[step]!.fields, { shouldFocus: true }))) return;
@@ -150,23 +152,38 @@ function Body({ onClose }: { onClose: () => void }) {
   const last = step === STEPS.length - 1;
 
   return (
-    <form onSubmit={submit} noValidate className="flex h-full min-h-0 flex-col">
+    <form
+      // The form never submits by itself: only the Create Event button creates the event.
+      // Enter inside a field on steps 1–2 means "continue"; on step 3 it does nothing.
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!last) void next();
+      }}
+      noValidate
+      className="flex h-full min-h-0 flex-col"
+    >
       <header className="flex items-center gap-3 border-b border-line px-6 py-6">
         {step > 0 && (
           <button
             type="button"
-            aria-label="Previous step"
-            onClick={() => {
-              setPreviewing(false);
-              setStep((s) => s - 1);
-            }}
+            aria-label={previewing ? "Back to editing" : "Previous step"}
+            onClick={() => (previewing ? setPreviewing(false) : setStep((s) => s - 1))}
             className="flex size-8 items-center justify-center rounded-md hover:bg-black/5"
           >
             <ArrowLeft className="size-5" />
           </button>
         )}
         <h2 className="mr-auto text-2xl font-medium">Create Event</h2>
-        {last && (
+        {last && !previewing && (
+          <button
+            type="button"
+            onClick={() => setPreviewing(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 text-sm font-medium hover:bg-surface-page"
+          >
+            <Eye className="size-4" aria-hidden /> Preview
+          </button>
+        )}
+        {last && previewing && (
           <div className="flex rounded-lg bg-brand-50 p-1" role="group" aria-label="Edit or preview">
             <button
               type="button"
@@ -195,12 +212,12 @@ function Body({ onClose }: { onClose: () => void }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         {previewing ? (
-          <div>
-            <p className="mb-5 text-center text-lg uppercase tracking-wide">How members will see this event</p>
+          <div className="pt-12">
+            <p className="mb-5 text-center text-lg font-medium uppercase">How members will see this event</p>
             <MemberEventCard event={previewEvent()} />
           </div>
         ) : (
-          <section className="space-y-5 rounded-2xl border border-line p-6">
+          <section className={cn("space-y-5", last ? "py-2" : "rounded-2xl border border-line p-6")}>
             <h3 className="text-xl font-medium">{STEPS[step]!.title}</h3>
 
             <div className={cn("space-y-5", step !== 0 && "hidden")}>
@@ -271,13 +288,14 @@ function Body({ onClose }: { onClose: () => void }) {
                     setCoverUrl(f ? URL.createObjectURL(f) : undefined);
                   }}
                   accept={["image/png", "image/jpeg"]}
-                  title="Drop your file or browse"
-                  hint="800×800px · PNG or JPEG · up to 5MB"
-                  boxClassName="h-36 w-full bg-surface-page"
+                  title="Drop Your Files or"
+                  hint="Max Upload Size 800x800px. PNG / JPEG file, Maximum Upload size 5MB"
+                  boxClassName="h-36 w-full border-line bg-surface-page"
+                  inlineBrowse
                 />
               </Field>
-              <FormField label="Tags / Topics" hint="Separate with commas, e.g. Finance, Investing">
-                {(c) => <input {...native(c)} className={soft} {...register("tags")} />}
+              <FormField label="Tags / Topics">
+                {(c) => <input {...native(c)} placeholder="Separate with commas, e.g. Finance, Investing" className={soft} {...register("tags")} />}
               </FormField>
               <Field label="Co-hosts / Speakers">
                 <div className="space-y-2">
@@ -296,19 +314,36 @@ function Body({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
               </Field>
+              <Field label="Moderators">
+                <div className="space-y-2">
+                  {moderators.fields.map((f, i) => (
+                    <div key={f.id} className="flex gap-2">
+                      <input aria-label={`Moderator ${i + 1}`} placeholder="Name" className={soft} {...register(`moderators.${i}.name`)} />
+                      {moderators.fields.length > 1 && (
+                        <button type="button" aria-label={`Remove moderator ${i + 1}`} onClick={() => moderators.remove(i)} className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-line text-ink-muted hover:bg-surface-page">
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <button type="button" onClick={() => moderators.append({ name: "" })} className="ml-auto flex items-center gap-1 text-sm font-medium text-danger">
+                    <Plus className="size-4" aria-hidden /> Add More
+                  </button>
+                </div>
+              </Field>
               <Field label="Speaker Description">
                 <Controller
                   control={control}
                   name="speakerDescription"
                   render={({ field }) => (
-                    <RichTextEditor label="Speaker description" value={field.value} onChange={field.onChange} placeholder="Enter Description" />
+                    <RichTextEditor label="Speaker description" value={field.value} onChange={field.onChange} placeholder="Enter Description" contentClassName="min-h-[80px]" />
                   )}
                 />
               </Field>
               <div className="border-t border-line pt-5">
                 <h4 className="text-lg font-medium">Additional Settings</h4>
                 <label className="mt-4 flex items-center justify-between gap-4 text-sm font-medium">
-                  Notify members when this event is published
+                  Notification Settings
                   <Controller
                     control={control}
                     name="notify"
@@ -344,17 +379,19 @@ function Body({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={onClose} className="h-11 rounded-lg border border-line px-4 text-sm hover:bg-surface-page">
           Cancel
         </button>
-        <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+        <div className={cn("flex items-center gap-1.5", previewing && "invisible")} aria-label={`Step ${step + 1} of ${STEPS.length}`}>
           {STEPS.map((s, i) => (
             <span key={s.title} className={cn("h-2 rounded-full transition-all", i === step ? "w-9 bg-ink" : "w-2 bg-ink-subtle/50")} />
           ))}
         </div>
         {last ? (
-          <button type="submit" disabled={create.isPending} className="h-11 rounded-lg bg-ink px-5 text-sm font-medium text-white hover:bg-ink/90 disabled:opacity-60">
+          // Its own key so React never reuses the Continue button's DOM node for it: a reused node
+          // turns into this button mid-click, and that click would create the event.
+          <button key="create" type="button" onClick={() => void submit()} disabled={create.isPending} className="h-11 rounded-lg bg-ink px-5 text-sm font-medium text-white hover:bg-ink/90 disabled:opacity-60">
             {create.isPending ? "Creating…" : "Create Event"}
           </button>
         ) : (
-          <button type="button" onClick={next} className="h-11 rounded-lg bg-ink px-5 text-sm font-medium text-white hover:bg-ink/90">
+          <button key="continue" type="button" onClick={next} className="h-11 rounded-lg bg-ink px-5 text-sm font-medium text-white hover:bg-ink/90">
             Continue
           </button>
         )}

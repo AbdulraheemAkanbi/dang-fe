@@ -37,6 +37,8 @@ export interface DangEvent {
   coverUrl?: string;
   host: Person;
   cohosts: string[];
+  /** People who moderate chat/Q&A during the event. */
+  moderators?: string[];
   speakerDescription: string;
   tags: string[];
   notify: boolean;

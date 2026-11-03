@@ -2,7 +2,7 @@
 
 import { Award, CalendarDays, CalendarPlus, CircleDollarSign, Flame, Megaphone, Medal, SquarePlus, Trophy, UsersRound, Wifi } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
@@ -13,14 +13,16 @@ import { formatNumber } from "@/lib/format";
 import { useRewardsOverview } from "../hooks/use-rewards";
 import type { Challenge, LeaderEntry, RewardsOverview } from "../types";
 import { Podium } from "./podium";
+import { ShareTopMembersButton } from "./share-top-members";
 import { rangeBounds, useRewardsUi } from "./rewards-shell";
 
 const viewAll = "rounded-md bg-surface-page px-3 py-1.5 text-xs font-medium text-ink hover:bg-line";
 
-function Header({ title, href }: { title: string; href?: string }) {
+function Header({ title, href, action }: { title: string; href?: string; action?: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
-      <h2 className="text-[15px] font-medium">{title}</h2>
+      <h2 className="mr-auto text-[15px] font-medium">{title}</h2>
+      {action}
       {href && (
         <Link href={href} className={viewAll}>
           View All
@@ -183,7 +185,7 @@ function MiniRow({ entry, you, tone }: { entry: Pick<LeaderEntry, "name" | "avat
 function TopMembers({ data }: { data?: RewardsOverview }) {
   return (
     <Card className="overflow-hidden">
-      <Header title="Top Members this Month" href="/leaderboard/board" />
+      <Header title="Top Members this Month" href="/leaderboard/board" action={<ShareTopMembersButton top={data?.topMembers} />} />
       <Podium top={data?.topMembers} className="px-2 pt-4" />
       <div className="p-5">
         <h3 className="text-center text-xl font-medium">Leaderboard</h3>

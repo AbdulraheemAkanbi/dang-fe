@@ -80,6 +80,7 @@ export const scheduleSchema = z
 export const mediaSchema = z.object({
   tags: z.string(),
   cohosts: z.array(z.object({ name: z.string() })),
+  moderators: z.array(z.object({ name: z.string() })),
   speakerDescription: z.string(),
   notify: z.boolean(),
   publish: z.enum(["draft", "published"]),
@@ -111,6 +112,7 @@ export function toEventInput(
     price: s.price ? Number(s.price) : 0,
     ...(coverUrl ? { coverUrl } : {}),
     cohosts: m.cohosts.map((c) => c.name.trim()).filter(Boolean),
+    moderators: m.moderators.map((c) => c.name.trim()).filter(Boolean),
     speakerDescription: m.speakerDescription,
     tags: m.tags.split(",").map((t) => t.trim()).filter(Boolean),
     notify: m.notify,

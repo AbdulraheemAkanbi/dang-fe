@@ -1,6 +1,7 @@
 import { TrendingUp, TrendingDown, type LucideIcon } from 'lucide-react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Card } from './card';
+import { Skeleton } from './skeleton';
 import { cn } from '@/lib/cn';
 import type { Trend } from '@/types/common';
 
@@ -21,9 +22,12 @@ interface StatCardProps extends VariantProps<typeof iconTile> {
   value: string;
   icon: LucideIcon;
   trend?: Trend;
+  /** Replaces the "+12%" text, e.g. "+6" or "+2 queued". Direction still comes from `trend`. */
+  trendText?: string;
+  loading?: boolean;
 }
 
-export function StatCard({ label, value, icon: Icon, tone, trend }: StatCardProps) {
+export function StatCard({ label, value, icon: Icon, tone, trend, trendText, loading }: StatCardProps) {
   const positive = (trend?.changePercent ?? 0) >= 0;
   const TrendIcon = positive ? TrendingUp : TrendingDown;
 
@@ -32,7 +36,11 @@ export function StatCard({ label, value, icon: Icon, tone, trend }: StatCardProp
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[13px] text-ink-muted">{label}</p>
-          <p className="mt-2 text-[28px] font-medium leading-9 tracking-tight">{value}</p>
+          {loading ? (
+            <Skeleton className="mt-2 h-9 w-24" />
+          ) : (
+            <p className="mt-2 text-[28px] font-medium leading-9 tracking-tight">{value}</p>
+          )}
         </div>
         <span className={iconTile({ tone })}>
           <Icon className="size-5" aria-hidden />
@@ -44,8 +52,7 @@ export function StatCard({ label, value, icon: Icon, tone, trend }: StatCardProp
             className={cn('inline-flex items-center gap-1', positive ? 'text-success' : 'text-danger')}
           >
             <TrendIcon className="size-3.5" aria-hidden />
-            {positive ? '+' : ''}
-            {trend.changePercent}%
+            {trendText ?? `${positive ? '+' : ''}${trend.changePercent}%`}
           </span>
           {trend.periodLabel}
         </p>

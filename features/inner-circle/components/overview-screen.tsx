@@ -1,0 +1,103 @@
+"use client";
+
+import { CalendarDays, Image as ImageIcon, MessageSquareText, Users } from "lucide-react";
+import Link from "next/link";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/ui/stat-card";
+import { cn } from "@/lib/cn";
+import { useIcOverview, useInnerCircleUi } from "../hooks/use-inner-circle";
+import type { IcStat } from "../types";
+import { Composer, MessageList } from "./chat";
+import { AvatarRow, MeetingHighlight, meetingWhen } from "./meeting-card";
+import { MembersPanel } from "./members-panel";
+
+const STAT_STYLE: Record<IcStat["id"], { icon: typeof Users; tone: "brand" | "pink" | "success" | "warning" }> = {
+  members: { icon: Users, tone: "brand" },
+  sessions: { icon: CalendarDays, tone: "pink" },
+  messages: { icon: MessageSquareText, tone: "success" },
+  media: { icon: ImageIcon, tone: "warning" },
+};
+
+const ROW_TINT = ["bg-[#eeeef6]", "bg-[#fbf1f4]", "bg-[#eaf4f1]", "bg-[#eaf4f1]"] as const;
+
+function ViewAll({ href }: { href: string }) {
+  return (
+    <Link href={href} className="rounded-md bg-surface-page px-3 py-1.5 text-xs font-medium text-ink hover:bg-line">
+      View All
+    </Link>
+  );
+}
+
+export function OverviewScreen() {
+  const range = useInnerCircleUi((s) => s.range);
+  const { data, isPending } = useIcOverview(range);
+  const [first, ...rest] = data?.upcoming ?? [];
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {isPending
+          ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-32" />)
+          : data?.stats.map((s) => (
+              <StatCard
+                key={s.id}
+                label={s.label}
+                value={s.value.toLocaleString("en-NG")}
+                icon={STAT_STYLE[s.id].icon}
+                tone={STAT_STYLE[s.id].tone}
+                trend={s.trend}
+              />
+            ))}
+      </div>
+
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <Card>
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h2 className="text-[15px] font-medium">Recent Conversations</h2>
+            <ViewAll href="/community/inner-circle/conversations" />
+          </div>
+          <div className="space-y-5 p-5">
+            {data ? <MessageList messages={data.recent} /> : <Skeleton className="h-64" />}
+            <Composer />
+          </div>
+        </Card>
+
+        <Card>
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h2 className="text-[15px] font-medium">Upcoming</h2>
+            <ViewAll href="/community/inner-circle/meetings" />
+          </div>
+          <div className="space-y-4 p-5">
+            {!data ? (
+              <Skeleton className="h-80" />
+            ) : !first ? (
+              <p className="py-10 text-center text-sm text-ink-subtle">No sessions scheduled.</p>
+            ) : (
+              <>
+                <MeetingHighlight meeting={first} label="Upcoming circle session" />
+                {rest.map((m, i) => (
+                  <Link
+                    key={m.id}
+                    href="/community/inner-circle/meetings"
+                    className={cn("flex items-center justify-between gap-3 rounded-xl px-4 py-4 hover:brightness-[0.98]", ROW_TINT[i % ROW_TINT.length])}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-ink">{m.title}</span>
+                      <span className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
+                        <CalendarDays className="size-3.5" aria-hidden /> {meetingWhen(m.startsAt, true)}
+                      </span>
+                    </span>
+                    <AvatarRow urls={m.interestedAvatars.slice(0, 2)} />
+                  </Link>
+                ))}
+              </>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      <MembersPanel compact />
+    </div>
+  );
+}

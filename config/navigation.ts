@@ -1,7 +1,9 @@
 import {
   BellRing,
   BookOpen,
+  Building2,
   CalendarDays,
+  FileText,
   LayoutGrid,
   Medal,
   Settings,
@@ -39,6 +41,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     title: 'Community & Content',
     items: [
       { label: 'Members', href: '/members', icon: Users },
+      { label: 'Content', href: '/content', icon: FileText },
       {
         label: 'Community',
         href: '/community',
@@ -46,7 +49,8 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         children: [
           { label: 'Spaces', href: '/community/spaces' },
           { label: 'Posts', href: '/community/posts' },
-          { label: 'Moderation', href: '/community/moderation' },
+          { label: 'Moderation & Safety', href: '/community/moderation' },
+          { label: 'Inner Circle', href: '/community/inner-circle' },
         ],
       },
     ],
@@ -64,6 +68,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     title: 'Business',
     items: [
       { label: 'Commerce', href: '/commerce', icon: ShoppingBag },
+      { label: 'Directory', href: '/directory', icon: Building2 },
       { label: 'Payments', href: '/payments', icon: Wallet },
     ],
   },

@@ -17,6 +17,8 @@ interface FileDropzoneProps {
   existingUrl?: string | undefined;
   /** Overrides the drop area's size/fill (defaults to a 240×168 tile). */
   boxClassName?: string;
+  /** "Drop Your Files or Browse" with an inline Browse link instead of the Browse Files button. */
+  inlineBrowse?: boolean;
 }
 
 export function FileDropzone({
@@ -29,6 +31,7 @@ export function FileDropzone({
   className,
   existingUrl,
   boxClassName,
+  inlineBrowse,
 }: FileDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -67,9 +70,9 @@ export function FileDropzone({
           dragging
             ? "border-brand-500 bg-brand-50"
             : error
-            ? "border-danger"
-            : "border-gray-300",
-          boxClassName
+              ? "border-danger"
+              : "border-gray-300",
+          boxClassName,
         )}
       >
         {shown ? (
@@ -94,16 +97,38 @@ export function FileDropzone({
         ) : (
           <>
             <ImageUp className="size-6 text-brand-500" aria-hidden />
-            <p className="text-xs font-medium text-ink">{title}</p>
-            <p className="text-[10px] text-ink-subtle">{hint}</p>
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-1 h-6 border-brand-500 px-2.5 text-[10px] text-brand-500"
-              onClick={() => inputRef.current?.click()}
+            {inlineBrowse ? (
+              <p className="text-sm font-medium text-ink">
+                {title}{" "}
+                <button
+                  type="button"
+                  onClick={() => inputRef.current?.click()}
+                  className="text-brand-500 underline underline-offset-2 hover:text-brand-700"
+                >
+                  Browse
+                </button>
+              </p>
+            ) : (
+              <p className="text-xs font-medium text-ink">{title}</p>
+            )}
+            <p
+              className={cn(
+                "text-ink-subtle",
+                inlineBrowse ? "text-xs" : "text-[10px]",
+              )}
             >
-              Browse Files
-            </Button>
+              {hint}
+            </p>
+            {!inlineBrowse && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-1 h-6 border-brand-500 px-2.5 text-[10px] text-brand-500"
+                onClick={() => inputRef.current?.click()}
+              >
+                Browse Files
+              </Button>
+            )}
           </>
         )}
         <input

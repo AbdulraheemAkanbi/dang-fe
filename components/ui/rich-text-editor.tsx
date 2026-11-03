@@ -28,6 +28,8 @@ interface RichTextEditorProps {
   placeholder?: string;
   invalid?: boolean;
   label: string;
+  /** Overrides the editing area's minimum height, e.g. `min-h-[64px]`. */
+  contentClassName?: string;
 }
 
 function ToolbarButton({
@@ -95,6 +97,7 @@ export function RichTextEditor({
   placeholder,
   invalid,
   label,
+  contentClassName,
 }: RichTextEditorProps) {
   const editor = useEditor({
     immediatelyRender: false, // required for SSR
@@ -113,7 +116,7 @@ export function RichTextEditor({
     content: value,
     editorProps: {
       attributes: {
-        class: "rich-text min-h-[170px] px-4 py-3 text-sm outline-none",
+        class: cn("rich-text min-h-[170px] px-4 py-3 text-sm outline-none", contentClassName),
         "aria-label": label,
       },
     },

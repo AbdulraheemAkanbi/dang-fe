@@ -9,6 +9,8 @@ export interface TabNavItem {
   href: string;
   /** Match the pathname exactly (use for index tabs such as "Overview"). */
   exact?: boolean;
+  /** Small count pill after the label, e.g. open reports. */
+  count?: number;
 }
 
 interface TabNavProps {
@@ -37,6 +39,16 @@ export function TabNav({ items, ariaLabel, className }: TabNavProps) {
             )}
           >
             {item.label}
+            {item.count !== undefined && (
+              <span
+                className={cn(
+                  'ml-2 rounded-md px-1.5 py-0.5 text-xs font-medium',
+                  active ? 'bg-brand-50 text-brand-500' : 'bg-surface-page text-ink-muted',
+                )}
+              >
+                {item.count}
+              </span>
+            )}
           </Link>
         );
       })}

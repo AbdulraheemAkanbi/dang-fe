@@ -1,0 +1,306 @@
+"use client";
+
+import { CircleCheck, Clock, Eye, Flag, MoreVertical, ShieldAlert, Trash2, User, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { OptionPicker } from "@/components/ui/option-picker";
+import { SearchInput } from "@/components/ui/search-input";
+import { StatCard } from "@/components/ui/stat-card";
+import { TableFooter } from "@/components/ui/table-footer";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { cn } from "@/lib/cn";
+import { useToastStore } from "@/stores/toast-store";
+import { KIND_PLURAL, PRIORITY_LABEL, REASON_LABEL } from "../data/mock";
+import { useAssignToMe, useBulkReports, useModerationStats, useReports } from "../hooks/use-moderation";
+import type { Priority, Report, ReportFilters, ReportKind, ReportReason, ReportScope } from "../types";
+import { useReportActions } from "./report-dialogs";
+import { KindIcon, KindPill, PRIORITY_DOT, PriorityBadge, ReportsCount, ReportStatusBadge, timeAgo } from "./shared";
+
+const KINDS: ReportKind[] = ["post", "reply", "message", "profile"];
+const REASONS: ReportReason[] = ["harassment", "spam", "impersonation", "privacy", "misinformation", "off_topic", "other"];
+const PRIORITIES: Priority[] = ["high", "normal", "low"];
+const icon = (Icon: typeof Eye) => <Icon className="size-4" aria-hidden />;
+
+export function ModerationKpis() {
+  const { data, isPending } = useModerationStats();
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatCard label="Open reports" loading={isPending} value={String(data?.openReports ?? "")} icon={Flag} tone="brand" trend={{ changePercent: data?.openChange ?? 0, periodLabel: "vs yesterday" }} trendText={`+${data?.openChange ?? 0}`} />
+      <StatCard label="Needs a human today" loading={isPending} value={String(data?.needsHuman ?? "")} icon={ShieldAlert} tone="pink" trend={{ changePercent: data?.needsHumanChange ?? 0, periodLabel: "vs yesterday" }} trendText={`+${data?.needsHumanChange ?? 0}`} />
+      <StatCard label="Median time to act" loading={isPending} value={`${data?.medianMinutes ?? 0}m`} icon={Clock} tone="success" trend={{ changePercent: data?.medianFasterBy ?? 0, periodLabel: "vs last week" }} trendText={`${data?.medianFasterBy ?? 0}m faster`} />
+      <StatCard label="Actions this week" loading={isPending} value={String(data?.actionsThisWeek ?? "")} icon={CircleCheck} tone="warning" trend={{ changePercent: data?.actionsChange ?? 0, periodLabel: "vs last week" }} trendText={`+${data?.actionsChange ?? 0}`} />
+    </div>
+  );
+}
+
+export function ReportsScreen() {
+  const router = useRouter();
+  const toast = useToastStore((s) => s.push);
+  const actions = useReportActions();
+  const assign = useAssignToMe();
+  const bulk = useBulkReports();
+  const [search, setSearch] = useState("");
+  const debounced = useDebouncedValue(search, 250);
+  const [f, setF] = useState<Omit<ReportFilters, "search">>({ scope: "all", kind: "all", reason: "all", priority: "all", page: 1, pageSize: 10 });
+  const { data, isPending } = useReports({ ...f, search: debounced });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState<"dismissed" | "removed" | null>(null);
+  const rows = data?.items ?? [];
+  const now = data?.now ?? 0;
+  const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const patch = (p: Partial<typeof f>) => {
+    setF((x) => ({ ...x, page: 1, ...p }));
+    setSelected(new Set());
+  };
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const menu = (r: Report): DropdownMenuItem[] => {
+    const done = r.status === "resolved";
+    const isProfile = r.kind === "profile";
+    return [
+      { id: "open", label: "Open the case", icon: icon(Eye), onSelect: () => router.push(`/community/moderation/reports/${r.id}`) },
+      { id: "assign", label: "Assign to me", icon: icon(User), disabled: done, onSelect: () => actions.assignToMe(r) },
+      { id: "warn", label: "Warn the member", icon: icon(Flag), divider: true, disabled: done, onSelect: () => actions.start("warned", r) },
+      { id: "suspend", label: "Suspend the member", icon: icon(Clock), disabled: done, onSelect: () => actions.start("suspended", r) },
+      { id: "remove", label: isProfile ? "Remove the profile content" : "Remove the content", tone: "danger", icon: icon(Trash2), disabled: done, onSelect: () => actions.start("removed", r) },
+      { id: "dismiss", label: "Dismiss the report", icon: icon(CircleCheck), divider: true, disabled: done, onSelect: () => actions.start("dismissed", r) },
+    ];
+  };
+
+  const columns: DataTableColumn<Report>[] = [
+    {
+      id: "select",
+      headerClassName: "w-10",
+      header: (
+        <Checkbox
+          aria-label="Select all reports on this page"
+          checked={allOnPage}
+          onChange={() =>
+            setSelected((prev) => {
+              const next = new Set(prev);
+              rows.forEach((r) => (allOnPage ? next.delete(r.id) : next.add(r.id)));
+              return next;
+            })
+          }
+        />
+      ),
+      cell: (r) => <Checkbox aria-label={`Select ${r.id}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />,
+    },
+    {
+      id: "content",
+      header: "Reported content",
+      cell: (r) => (
+        <Link href={`/community/moderation/reports/${r.id}`} className="group block max-w-[300px]">
+          <span className="block text-xs text-ink-subtle">{r.id}</span>
+          <span className="mt-0.5 block truncate text-[15px] font-medium text-ink group-hover:text-brand-500">{r.excerpt}</span>
+          <span className="mt-0.5 block truncate text-xs text-ink-subtle">
+            {r.place === "Profile" ? `Profile · @${r.author.handle ?? r.author.name}` : `${r.place} · ${r.author.name}`}
+          </span>
+        </Link>
+      ),
+    },
+    { id: "kind", header: "Kind", cell: (r) => <KindPill kind={r.kind} /> },
+    { id: "reason", header: "Reason", cell: (r) => <span className="whitespace-nowrap">{REASON_LABEL[r.reason]}</span> },
+    { id: "reports", header: "Reports", cell: (r) => <ReportsCount count={r.reporters.length} /> },
+    { id: "raised", header: "Raised", cell: (r) => <span className="whitespace-nowrap">{timeAgo(r.raisedAt, now)}</span> },
+    { id: "priority", header: "Priority", cell: (r) => <PriorityBadge priority={r.priority} /> },
+    { id: "status", header: "Status", cell: (r) => <ReportStatusBadge status={r.status} /> },
+    {
+      id: "actions",
+      header: <span className="sr-only">Actions</span>,
+      className: "w-20",
+      cell: (r) => (
+        <span className="flex items-center gap-1">
+          <Link href={`/community/moderation/reports/${r.id}`} aria-label={`Open ${r.id}`} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
+            <Eye className="size-4" aria-hidden />
+          </Link>
+          <DropdownMenu
+            label={`Actions for ${r.id}`}
+            width={240}
+            triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
+            trigger={<MoreVertical className="size-4" aria-hidden />}
+            items={menu(r)}
+          />
+        </span>
+      ),
+    },
+  ];
+
+  const ids = [...selected];
+  const filtering = debounced || f.kind !== "all" || f.reason !== "all" || f.priority !== "all";
+
+  return (
+    <div className="space-y-6">
+      <ModerationKpis />
+
+      {selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-ink px-4 py-3 text-sm text-white">
+          <span className="mr-2 font-medium">{selected.size} selected</span>
+          <button
+            type="button"
+            disabled={assign.isPending}
+            onClick={() =>
+              assign.mutate(ids, {
+                onSuccess: (n) => {
+                  toast({ tone: "success", title: `${n} assigned to you`, description: n < ids.length ? `${ids.length - n} were already yours or resolved.` : undefined });
+                  setSelected(new Set());
+                },
+              })
+            }
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10"
+          >
+            <User className="size-4" aria-hidden /> Assign to me
+          </button>
+          <button type="button" onClick={() => setConfirm("dismissed")} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10">
+            <CircleCheck className="size-4" aria-hidden /> Dismiss
+          </button>
+          <button type="button" onClick={() => setConfirm("removed")} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10">
+            <Trash2 className="size-4" aria-hidden /> Remove content
+          </button>
+          <button type="button" onClick={() => setSelected(new Set())} className="ml-auto inline-flex items-center gap-1 text-white/80 hover:text-white">
+            Clear <X className="size-4 sm:hidden" aria-hidden />
+          </button>
+        </div>
+      )}
+
+      <Card className="p-5 sm:p-6">
+        <FilterChips<ReportScope>
+          ariaLabel="Which reports"
+          value={f.scope}
+          onChange={(scope) => patch({ scope })}
+          options={[
+            { value: "all", label: "All", count: data?.scopeCounts.all },
+            { value: "unassigned", label: "Unassigned", count: data?.scopeCounts.unassigned },
+            { value: "mine", label: "Assigned to me", count: data?.scopeCounts.mine },
+            { value: "resolved", label: "Resolved", count: data?.scopeCounts.resolved },
+          ]}
+        />
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <SearchInput
+            aria-label="Search reports"
+            placeholder="Search by member, space or case ID"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setF((x) => ({ ...x, page: 1 }));
+            }}
+            wrapperClassName="w-full lg:w-auto lg:flex-1"
+            className="h-11"
+          />
+          <OptionPicker
+            label="Kind"
+            value={f.kind}
+            onChange={(kind) => patch({ kind })}
+            trigger={f.kind === "all" ? "Kind" : KIND_PLURAL[f.kind]}
+            className="w-auto min-w-[100px]"
+            menuClassName="w-[260px]"
+            align="end"
+            options={[
+              { value: "all", label: "Everything", count: data?.kindCounts.all },
+              ...KINDS.map((k, i) => ({ value: k, label: KIND_PLURAL[k], count: data?.kindCounts[k], icon: <KindIcon kind={k} />, divider: i === 0 })),
+            ]}
+          />
+          <OptionPicker
+            label="Reason"
+            value={f.reason}
+            onChange={(reason) => patch({ reason })}
+            trigger={f.reason === "all" ? "Reason" : REASON_LABEL[f.reason]}
+            className="w-auto min-w-[110px]"
+            menuClassName="w-[280px]"
+            align="end"
+            options={[
+              { value: "all", label: "Any reason" },
+              ...REASONS.map((r, i) => ({ value: r, label: REASON_LABEL[r], count: data?.reasonCounts[r], divider: i === 0 })),
+            ]}
+          />
+          <OptionPicker
+            label="Priority"
+            value={f.priority}
+            onChange={(priority) => patch({ priority })}
+            trigger={f.priority === "all" ? "Priority" : `Priority: ${PRIORITY_LABEL[f.priority]}`}
+            className="w-auto min-w-[110px]"
+            menuClassName="w-[240px]"
+            align="end"
+            options={[
+              { value: "all", label: "Any priority" },
+              ...PRIORITIES.map((p) => ({
+                value: p,
+                label: PRIORITY_LABEL[p],
+                count: data?.priorityCounts[p],
+                icon: <span aria-hidden className={cn("size-2.5 rounded-full", PRIORITY_DOT[p])} />,
+              })),
+            ]}
+          />
+        </div>
+
+        <div className="mt-4">
+          <DataTable
+            columns={columns}
+            rows={rows}
+            getRowId={(r) => r.id}
+            isLoading={isPending}
+            minWidth={1040}
+            emptyState={filtering ? "No reports match these filters." : f.scope === "mine" ? "Nothing is assigned to you." : "No reports here. The queue is clear."}
+          />
+        </div>
+        {data && data.totalItems > 0 && (
+          <div className="mt-5">
+            <TableFooter
+              page={data.page}
+              totalPages={data.totalPages}
+              pageSize={data.pageSize}
+              onPageChange={(page) => setF((x) => ({ ...x, page }))}
+              onPageSizeChange={(pageSize) => patch({ pageSize })}
+            />
+          </div>
+        )}
+      </Card>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm === "removed" ? `Remove content for ${selected.size} ${selected.size === 1 ? "report" : "reports"}?` : `Dismiss ${selected.size} ${selected.size === 1 ? "report" : "reports"}?`}
+        description={
+          confirm === "removed"
+            ? "Each post, reply or message is taken down and its author is told why. Reporters are told it was dealt with. Every removal is written to the action log."
+            : "The content stays up and nothing happens to the authors. Reporters are told a human looked and found nothing wrong. Each dismissal is written to the action log."
+        }
+        confirmLabel={confirm === "removed" ? "Remove content" : "Dismiss reports"}
+        tone={confirm === "removed" ? "danger" : "primary"}
+        loading={bulk.isPending}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() =>
+          confirm &&
+          bulk.mutate(
+            { ids, action: confirm },
+            {
+              onSuccess: (n) => {
+                toast({
+                  tone: "success",
+                  title: confirm === "removed" ? `${n} ${n === 1 ? "item" : "items"} removed` : `${n} ${n === 1 ? "report" : "reports"} dismissed`,
+                  description: n < ids.length ? `${ids.length - n} were already resolved.` : "Written to the action log",
+                });
+                setConfirm(null);
+                setSelected(new Set());
+              },
+              onError: () => toast({ tone: "error", title: "Couldn’t complete that", description: "Please try again." }),
+            }
+          )
+        }
+      />
+      {actions.dialogs}
+    </div>
+  );
+}
