@@ -5,6 +5,7 @@ import {
   CalendarDays,
   FileText,
   LayoutGrid,
+  Megaphone,
   Medal,
   Settings,
   ShieldUser,
@@ -48,7 +49,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         icon: UsersRound,
         children: [
           { label: 'Spaces', href: '/community/spaces' },
-          { label: 'Posts', href: '/community/posts' },
           { label: 'Moderation & Safety', href: '/community/moderation' },
           { label: 'Inner Circle', href: '/community/inner-circle' },
         ],
@@ -76,6 +76,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     id: 'engagement',
     title: 'Engagement',
     items: [
+      { label: 'Communications', href: '/communications', icon: Megaphone },
       { label: 'Notifications', href: '/notifications', icon: BellRing },
       { label: 'Leaderboard', href: '/leaderboard', icon: Medal },
     ],

@@ -10,6 +10,8 @@ import {
   useInnerCircleUi,
   useMessages,
   useSchedules,
+  useSendMessage,
+  useToggleReaction,
   useToggleScheduleReminder,
 } from "../hooks/use-inner-circle";
 import { Composer, MessageList } from "./chat";
@@ -33,6 +35,8 @@ export function ConversationsScreen() {
   const { data: messages, isPending } = useMessages();
   const { data: schedules } = useSchedules();
   const toggleReminder = useToggleScheduleReminder();
+  const send = useSendMessage();
+  const react = useToggleReaction();
   const openMeeting = useInnerCircleUi((s) => s.setMeetingOpen);
   const [schedulesOpen, setSchedulesOpen] = useState(true);
   const [searching, setSearching] = useState(false);
@@ -166,13 +170,13 @@ export function ConversationsScreen() {
           ) : shown.length === 0 ? (
             <p className="py-16 text-center text-sm text-ink-subtle">{q ? "No messages match your search." : "No messages yet. Say hello 👋"}</p>
           ) : (
-            <MessageList messages={shown} />
+            <MessageList messages={shown} onReact={(messageId, emoji) => react.mutate({ messageId, emoji })} />
           )}
           <div ref={endRef} />
         </div>
 
         <Card className="m-4 mt-0 border-0 p-2 shadow-none">
-          <Composer />
+          <Composer label="Message the Inner Circle" onSend={(input) => send.mutateAsync(input)} sending={send.isPending} onVideo={() => openMeeting(true)} />
         </Card>
       </section>
     </div>

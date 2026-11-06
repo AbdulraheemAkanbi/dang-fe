@@ -24,6 +24,8 @@ import {
   type SpaceFormValues,
 } from "../../schemas/space-form.schema";
 import type { Space } from "../../type";
+import { SPACE_COVER } from "../../data/mock";
+import { CoverPicker, type CoverValue } from "../cover-picker";
 import { SpaceDangerDialogs } from "./space-danger-dialogs";
 
 function EditLink({ onClick }: { onClick: () => void }) {
@@ -51,6 +53,8 @@ function InformationCard({ space }: { space: Space }) {
   const [editing, setEditing] = useState(false);
   const update = useUpdateSpace(space.id);
   const toast = useToastStore((s) => s.push);
+  const initialCover = space.coverUrl !== SPACE_COVER ? { url: space.coverUrl, fileName: space.coverFileName } : null;
+  const [cover, setCover] = useState<CoverValue | null>(initialCover);
   const values: SpaceFormValues = {
     name: space.name,
     description: space.description,
@@ -69,11 +73,12 @@ function InformationCard({ space }: { space: Space }) {
 
   const cancel = () => {
     reset(values);
+    setCover(initialCover);
     setEditing(false);
   };
 
   const save = handleSubmit((form) =>
-    update.mutate(form, {
+    update.mutate({ ...form, coverUrl: cover?.url ?? SPACE_COVER, coverFileName: cover?.fileName ?? "default-cover.jpg" }, {
       onSuccess: () => {
         toast({ tone: "success", title: "Space updated" });
         setEditing(false);
@@ -126,6 +131,11 @@ function InformationCard({ space }: { space: Space }) {
           >
             {(c) => <Textarea {...c} {...register("description")} />}
           </FormField>
+          <div>
+            <p className="mb-2 text-[13px] font-medium text-ink">Cover image</p>
+            <CoverPicker value={cover} onChange={setCover} />
+            {!cover && <p className="mt-1.5 text-xs text-ink-subtle">Without an upload the space uses the default DANG cover.</p>}
+          </div>
           <div className="flex justify-end gap-3">
             <Button
               variant="outline"
@@ -147,7 +157,7 @@ function InformationCard({ space }: { space: Space }) {
           <ReadRow label="Cover image">
             <span className="flex items-center gap-4">
               <Image
-                src={space.coverUrl}
+                src={space.coverUrl} unoptimized={!space.coverUrl.startsWith("/")}
                 alt=""
                 width={96}
                 height={56}
@@ -323,9 +333,8 @@ function DetailsCard({ space }: { space: Space }) {
 }
 
 function DangerZone({ space }: { space: Space }) {
-  const toast = useToastStore((s) => s.push);
-  const update = useUpdateSpace(space.id);
   const [archiving, setArchiving] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   return (
@@ -354,21 +363,7 @@ function DangerZone({ space }: { space: Space }) {
                 </p>
               </div>
             </div>
-            <Button
-              variant="outline-brand"
-              loading={!space.isActive && update.isPending}
-              onClick={() =>
-                space.isActive
-                  ? setArchiving(true)
-                  : update.mutate(
-                      { isActive: true },
-                      {
-                        onSuccess: () =>
-                          toast({ tone: "success", title: "Space restored" }),
-                      }
-                    )
-              }
-            >
+            <Button variant="outline-brand" onClick={() => (space.isActive ? setArchiving(true) : setRestoring(true))}>
               {space.isActive ? "Archive Space" : "Restore Space"}
             </Button>
           </div>
@@ -395,6 +390,8 @@ function DangerZone({ space }: { space: Space }) {
         deleteOpen={deleting}
         onArchiveClose={() => setArchiving(false)}
         onDeleteClose={() => setDeleting(false)}
+        restoreOpen={restoring}
+        onRestoreClose={() => setRestoring(false)}
       />
     </>
   );

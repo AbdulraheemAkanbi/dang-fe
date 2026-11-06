@@ -80,6 +80,8 @@ export interface Meeting {
   record: boolean;
   published: boolean;
   likes: number;
+  /** The signed-in admin has liked the meeting post. */
+  liked?: boolean;
   replies: number;
 }
 

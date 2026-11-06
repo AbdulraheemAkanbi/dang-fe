@@ -16,6 +16,8 @@ interface SpaceDangerDialogsProps {
   deleteOpen: boolean;
   onArchiveClose: () => void;
   onDeleteClose: () => void;
+  restoreOpen?: boolean;
+  onRestoreClose?: () => void;
 }
 
 export function SpaceDangerDialogs({
@@ -24,6 +26,8 @@ export function SpaceDangerDialogs({
   deleteOpen,
   onArchiveClose,
   onDeleteClose,
+  restoreOpen = false,
+  onRestoreClose = () => {},
 }: SpaceDangerDialogsProps) {
   const router = useRouter();
   const toast = useToastStore((s) => s.push);
@@ -59,6 +63,28 @@ export function SpaceDangerDialogs({
                   title: "Couldn’t archive the space",
                   description: "Please try again.",
                 }),
+            }
+          )
+        }
+      />
+
+      <ConfirmDialog
+        open={restoreOpen}
+        tone="primary"
+        title="Restore this space?"
+        description={`${space.name} becomes visible in discovery again. Members can post and join live sessions as before.`}
+        confirmLabel="Restore Space"
+        loading={update.isPending}
+        onCancel={onRestoreClose}
+        onConfirm={() =>
+          update.mutate(
+            { isActive: true },
+            {
+              onSuccess: () => {
+                toast({ tone: "success", title: "Space restored", description: space.name });
+                onRestoreClose();
+              },
+              onError: () => toast({ tone: "error", title: "Couldn’t restore the space", description: "Please try again." }),
             }
           )
         }

@@ -93,6 +93,17 @@ export const eventStore: DangEvent[] = SEEDS.map((s, i) => {
   };
 });
 
+/* Two sessions that start shortly after load, so the "starting soon" reminder and the
+   dashboard card have something real to show in mock mode. */
+{
+  const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const base = eventStore.find((e) => e.status === "published")!;
+  eventStore.push(
+    { ...base, id: "e-soon-1", title: "Live with Ifedayo: Money Q&A", category: "Finance", kind: "panel", format: "virtual", venue: "https://live.dang.com/soon-1", startsAt: soon(18), endsAt: soon(78), registrations: 164, capacity: 300, price: 0, status: "published" },
+    { ...base, id: "e-soon-2", title: "Leaders Breakfast", category: "Leadership", kind: "meetup", format: "in-person", venue: "Eko Hotel, Victoria Island", startsAt: soon(95), endsAt: soon(185), registrations: 40, capacity: 60, status: "published" }
+  );
+}
+
 const ATTENDEE_NAMES = [
   ["Opeyemi Kadiri", "kadira.m"],
   ["Amina Giwa", "giwa.s"],

@@ -91,5 +91,7 @@ export const useCreateMeeting = () =>
 export const useToggleMeetingReminder = () =>
   useIcMutation((id: string) => innerCircleService.toggleMeetingReminder(id));
 
+export const useToggleMeetingLike = () => useIcMutation((id: string) => innerCircleService.toggleMeetingLike(id));
+
 export const useRemoveIcMember = () =>
   useIcMutation((id: string) => innerCircleService.removeMember(id));

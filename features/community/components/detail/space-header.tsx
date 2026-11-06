@@ -11,7 +11,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { LinkButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -20,9 +20,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TabNav, type TabNavItem } from "@/components/ui/tab-nav";
 import { formatDayMonthYear } from "@/lib/format";
-import { useToastStore } from "@/stores/toast-store";
-import { useSpace, useUpdateSpace } from "../../hooks/use-community";
+import { useSpace } from "../../hooks/use-community";
 import type { Space } from "../../type";
+import { SpaceFormDrawer } from "../list/space-form-drawer";
 import { SpaceStatusBadge } from "../list/space-status-badge";
 import { SpaceDangerDialogs } from "./space-danger-dialogs";
 import { CreateLiveRoomButton } from "@/app/(dashboard)/community/live/components/create-live-room-button";
@@ -38,9 +38,8 @@ function tabsFor(spaceId: string): readonly TabNavItem[] {
 }
 
 function SpaceActionsMenu({ space }: { space: Space }) {
-  const toast = useToastStore((s) => s.push);
-  const update = useUpdateSpace(space.id);
   const [archiving, setArchiving] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const items: DropdownMenuItem[] = [
@@ -55,14 +54,7 @@ function SpaceActionsMenu({ space }: { space: Space }) {
           id: "restore",
           label: "Restore space",
           icon: <RotateCcw className="size-4" aria-hidden />,
-          onSelect: () =>
-            update.mutate(
-              { isActive: true },
-              {
-                onSuccess: () =>
-                  toast({ tone: "success", title: "Space restored" }),
-              }
-            ),
+          onSelect: () => setRestoring(true),
         },
     {
       id: "delete",
@@ -87,6 +79,8 @@ function SpaceActionsMenu({ space }: { space: Space }) {
         deleteOpen={deleting}
         onArchiveClose={() => setArchiving(false)}
         onDeleteClose={() => setDeleting(false)}
+        restoreOpen={restoring}
+        onRestoreClose={() => setRestoring(false)}
       />
     </>
   );
@@ -94,6 +88,7 @@ function SpaceActionsMenu({ space }: { space: Space }) {
 
 export function SpaceHeader({ spaceId }: { spaceId: string }) {
   const { data: space, isPending, isError } = useSpace(spaceId);
+  const [editing, setEditing] = useState(false);
 
   return (
     <div className="space-y-5">
@@ -114,7 +109,7 @@ export function SpaceHeader({ spaceId }: { spaceId: string }) {
       ) : (
         <Card className="overflow-hidden">
           <Image
-            src={space.coverUrl}
+            src={space.coverUrl} unoptimized={!space.coverUrl.startsWith("/")}
             alt=""
             width={1020}
             height={125}
@@ -144,12 +139,9 @@ export function SpaceHeader({ spaceId }: { spaceId: string }) {
                 <CreateLiveRoomButton
                   space={{ id: space.id, name: space.name, category: space.category.name }}
                 />
-                <LinkButton
-                  href={`/community/spaces/${space.id}/settings`}
-                  variant="outline-brand"
-                >
+                <Button variant="outline-brand" onClick={() => setEditing(true)}>
                   Edit Space
-                </LinkButton>
+                </Button>
                 <SpaceActionsMenu space={space} />
               </div>
             </div>
@@ -159,6 +151,7 @@ export function SpaceHeader({ spaceId }: { spaceId: string }) {
               className="mt-5 border-b-0"
             />
           </div>
+          <SpaceFormDrawer open={editing} space={space} onClose={() => setEditing(false)} />
         </Card>
       )}
     </div>

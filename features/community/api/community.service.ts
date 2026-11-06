@@ -28,6 +28,8 @@ import type {
   SpaceSidebar,
   SpaceUpdate,
   StatusCounts,
+  NewPostInput,
+  SpaceMember,
 } from "../type";
 
 const delay = (ms = 400): Promise<void> =>
@@ -125,9 +127,9 @@ export const communityService = {
       },
       minimumTier: "free",
       isActive: true,
-      coverUrl: SPACE_COVER,
-      coverFileName: "default-cover.jpg",
-      guidelines: [],
+      coverUrl: input.coverUrl ?? SPACE_COVER,
+      coverFileName: input.coverFileName ?? "default-cover.jpg",
+      guidelines: input.guidelines ?? [],
       memberCount: 0,
       moderatorCount: 0,
       postCount: 0,
@@ -291,11 +293,11 @@ export const communityService = {
     );
   },
 
-  async createPost(spaceId: string, body: string): Promise<SpacePost> {
+  async createPost(spaceId: string, input: NewPostInput): Promise<SpacePost> {
     if (!isMockMode)
       return apiRequest<SpacePost>(`/spaces/${spaceId}/posts`, {
         method: "POST",
-        body: { body },
+        body: input,
       });
     await delay(400);
     const space = findSpace(spaceId);
@@ -303,7 +305,9 @@ export const communityService = {
       id: createId(),
       spaceId,
       author: ADMIN_AUTHOR,
-      body,
+      body: input.body.trim(),
+      images: input.images,
+      attachments: input.attachments,
       tag: `#${space.category.name}`,
       createdAt: new Date().toISOString(),
       isPinned: false,
@@ -329,6 +333,35 @@ export const communityService = {
     const post = (postStore.get(spaceId) ?? []).find((p) => p.id === postId);
     if (!post) throw new ApiError(404, "Post not found");
     post.isPinned = isPinned;
+  },
+
+  /** People who can be @mentioned in a space (its members), plus tags already used there. */
+  async composerSuggestions(spaceId: string): Promise<{ people: SpaceMember[]; tags: string[] }> {
+    if (!isMockMode) return apiRequest(`/spaces/${spaceId}/composer-suggestions`);
+    await delay(150);
+    const space = findSpace(spaceId);
+    const used = (postStore.get(spaceId) ?? []).flatMap((p) => [p.tag, ...(p.body.match(/#\w+/g) ?? [])]);
+    const base = [`#${space.category.name.replace(/\W+/g, "")}`, "#Wins", "#AskTheCommunity", "#Resources", "#Events", "#Introductions"];
+    return { people: (memberStore.get(spaceId) ?? []).filter((m) => m.isActive), tags: [...new Set([...base, ...used])].filter((t) => /^#\w+$/.test(t)) };
+  },
+
+  /** Like or unlike a feed post as the signed-in admin. */
+  async togglePostLike(spaceId: string, postId: string): Promise<void> {
+    if (!isMockMode) return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/like`, { method: "POST" });
+    await delay(200);
+    const post = (postStore.get(spaceId) ?? []).find((p) => p.id === postId);
+    if (!post) throw new ApiError(404, "Post not found");
+    post.likedByMe = !post.likedByMe;
+    post.likeCount = Math.max(0, post.likeCount + (post.likedByMe ? 1 : -1));
+  },
+
+  /** Like a post still waiting for approval; members only see it once approved. */
+  async togglePendingLike(spaceId: string, postId: string): Promise<void> {
+    if (!isMockMode) return apiRequest<void>(`/spaces/${spaceId}/posts/pending/${postId}/like`, { method: "POST" });
+    await delay(200);
+    const post = (pendingStore.get(spaceId) ?? []).find((p) => p.id === postId);
+    if (!post) throw new ApiError(404, "Post not found");
+    post.likedByMe = !post.likedByMe;
   },
 
   async getSidebar(spaceId: string): Promise<SpaceSidebar> {
@@ -398,7 +431,8 @@ export const communityService = {
         imageUrl: post.imageUrl,
         createdAt: new Date().toISOString(),
         isPinned: false,
-        likeCount: 0,
+        likeCount: post.likedByMe ? 1 : 0,
+        likedByMe: post.likedByMe,
         replyCount: 0,
       };
       postStore.set(spaceId, [approved, ...(postStore.get(spaceId) ?? [])]);

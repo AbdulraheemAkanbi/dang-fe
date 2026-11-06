@@ -239,6 +239,7 @@ export function ActionDialog({
   loading,
   onCancel,
   onConfirm,
+  className,
 }: {
   open: boolean;
   action: LogAction;
@@ -251,9 +252,11 @@ export function ActionDialog({
   loading?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Overrides the width, e.g. the wider unmask dialog. */
+  className?: string;
 }) {
   return (
-    <Dialog open={open} onClose={onCancel} label={title} placement="center" dismissible={!loading} className="w-full max-w-[480px]">
+    <Dialog open={open} onClose={onCancel} label={title} placement="center" dismissible={!loading} className={cn("w-full max-w-[480px]", className)}>
       <form
         className="relative p-6"
         onSubmit={(e) => {

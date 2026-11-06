@@ -42,6 +42,14 @@ export function useCreateLiveRoom() {
   });
 }
 
+export function useToggleRoomLike() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: (roomId) => liveService.toggleRoomLike(roomId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: liveKeys.all }),
+  });
+}
+
 export function useEndLiveRoom() {
   const qc = useQueryClient();
   return useMutation<void, Error, string>({

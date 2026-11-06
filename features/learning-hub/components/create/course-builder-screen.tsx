@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button, LinkButton } from "@/components/ui/button";
+import { DecisionDialog } from "@/components/ui/decision-dialog";
 import { useToastStore } from "@/stores/toast-store";
 import { useCourseDraftStore } from "../../hooks/use-course-draft-store";
 import { useSaveCourse } from "../../hooks/use-learning-hub";
@@ -27,6 +29,7 @@ export function CourseBuilderScreen() {
 
   const [showErrors, setShowErrors] = useState(false);
   const [target, setTarget] = useState<LessonTarget | null>(null);
+  const [deletingLesson, setDeletingLesson] = useState<{ moduleId: string; id: string; title: string } | null>(null);
 
   // Memory-only wizard state: a refresh sends you back to step 1.
   useEffect(() => {
@@ -112,9 +115,6 @@ export function CourseBuilderScreen() {
           onAddModule={store.addModule}
           onAddLesson={(moduleId) => openLesson(moduleId, null)}
           onEditLesson={openLesson}
-          onAddAssessment={() =>
-            pushToast({ tone: "info", title: "Assessments are coming soon" })
-          }
         />
         <ModuleEditor
           key={activeModule.id}
@@ -124,9 +124,10 @@ export function CourseBuilderScreen() {
           onChange={(patch) => store.updateModule(activeModule.id, patch)}
           onAddLesson={() => openLesson(activeModule.id, null)}
           onEditLesson={(lessonId) => openLesson(activeModule.id, lessonId)}
-          onRemoveLesson={(lessonId) =>
-            store.removeLesson(activeModule.id, lessonId)
-          }
+          onRemoveLesson={(lessonId) => {
+            const lesson = activeModule.lessons.find((l) => l.id === lessonId);
+            if (lesson) setDeletingLesson({ moduleId: activeModule.id, id: lesson.id, title: lesson.title });
+          }}
           onReorderLessons={(lessons) =>
             store.reorderLessons(activeModule.id, lessons)
           }
@@ -156,6 +157,23 @@ export function CourseBuilderScreen() {
         onSave={(lesson) => {
           if (target) store.saveLesson(target.moduleId, lesson);
           setTarget(null);
+        }}
+      />
+
+      <DecisionDialog
+        open={deletingLesson !== null}
+        icon={<Trash2 className="size-5" aria-hidden />}
+        tile="bg-danger-soft text-danger"
+        title="Delete this lesson?"
+        description={`${deletingLesson?.title ?? "This lesson"} is removed from the module, along with its video and text. This cannot be undone.`}
+        confirmLabel="Delete lesson"
+        confirmVariant="danger"
+        onCancel={() => setDeletingLesson(null)}
+        onConfirm={() => {
+          if (!deletingLesson) return;
+          store.removeLesson(deletingLesson.moduleId, deletingLesson.id);
+          pushToast({ tone: "success", title: "Lesson deleted", description: deletingLesson.title });
+          setDeletingLesson(null);
         }}
       />
     </div>

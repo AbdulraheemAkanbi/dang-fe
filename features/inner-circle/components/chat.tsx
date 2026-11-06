@@ -6,7 +6,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/cn";
 import { createId } from "@/lib/id";
 import { useToastStore } from "@/stores/toast-store";
-import { useInnerCircleUi, useSendMessage, useToggleReaction } from "../hooks/use-inner-circle";
 import type { Attachment, ChatMessage } from "../types";
 
 const TZ = "Africa/Lagos";
@@ -55,13 +54,13 @@ function AttachmentChip({ a, onRemove }: { a: Attachment; onRemove?: () => void 
   );
 }
 
-export function MessageItem({ m, onReact }: { m: ChatMessage; onReact: (emoji: string) => void }) {
+export function MessageItem({ m, onReact, mine }: { m: ChatMessage; onReact: (emoji: string) => void; mine?: boolean }) {
   return (
     <li className="flex gap-3">
       <Avatar name={m.author.name} src={m.author.avatarUrl} className="size-10" />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-[15px]">
-          <span className="font-medium text-ink">{m.author.name}</span>
+          <span className="font-medium text-ink">{mine ? "You" : m.author.name}</span>
           {m.author.isAdmin && <span className="rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-500">Admin</span>}
           <time dateTime={m.at} className="text-sm text-ink-subtle">{time(m.at)}</time>
         </p>
@@ -103,9 +102,19 @@ export function MessageItem({ m, onReact }: { m: ChatMessage; onReact: (emoji: s
   );
 }
 
-/** Messages grouped under day dividers ("Friday", "Today"). */
-export function MessageList({ messages, className }: { messages: readonly ChatMessage[]; className?: string }) {
-  const react = useToggleReaction();
+/** Messages grouped under day dividers ("Friday", "Today"). Shared by the Inner Circle chat and Messages. */
+export function MessageList({
+  messages,
+  onReact,
+  mineId,
+  className,
+}: {
+  messages: readonly ChatMessage[];
+  onReact: (messageId: string, emoji: string) => void;
+  /** Author id shown as "You". */
+  mineId?: string;
+  className?: string;
+}) {
   return (
     <ul className={cn("space-y-6", className)}>
       {messages.map((m, i) => {
@@ -120,7 +129,7 @@ export function MessageList({ messages, className }: { messages: readonly ChatMe
                 <span className="h-px flex-1 bg-line" />
               </li>
             )}
-            <MessageItem m={m} onReact={(emoji) => react.mutate({ messageId: m.id, emoji })} />
+            <MessageItem m={m} mine={mineId !== undefined && m.author.id === mineId} onReact={(emoji) => onReact(m.id, emoji)} />
           </Fragment>
         );
       })}
@@ -138,10 +147,29 @@ const readAsDataUrl = (file: File) =>
 
 const MAX_FILE = 10 * 1024 * 1024;
 
-export function Composer({ className }: { className?: string }) {
-  const send = useSendMessage();
+export interface ComposerSend {
+  body: string;
+  attachments: Attachment[];
+  imageUrl?: string;
+}
+
+export function Composer({
+  onSend,
+  sending,
+  onVideo,
+  placeholder = "Enter your response…",
+  label,
+  className,
+}: {
+  onSend: (input: ComposerSend) => Promise<unknown>;
+  sending: boolean;
+  /** Shows the video button (Inner Circle opens the meeting drawer). */
+  onVideo?: () => void;
+  placeholder?: string;
+  label: string;
+  className?: string;
+}) {
   const toast = useToastStore((s) => s.push);
-  const openMeeting = useInnerCircleUi((s) => s.setMeetingOpen);
   const [body, setBody] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [image, setImage] = useState<{ url: string; name: string } | null>(null);
@@ -152,17 +180,14 @@ export function Composer({ className }: { className?: string }) {
   const empty = !body.trim() && files.length === 0 && !image;
 
   const submit = () => {
-    if (empty || send.isPending) return;
-    send.mutate(
-      { body, attachments: files, imageUrl: image?.url },
-      {
-        onSuccess: () => {
-          setBody("");
-          setFiles([]);
-          setImage(null);
-        },
-        onError: () => toast({ tone: "error", title: "Message not sent", description: "Please try again." }),
-      }
+    if (empty || sending) return;
+    onSend({ body, attachments: files, imageUrl: image?.url }).then(
+      () => {
+        setBody("");
+        setFiles([]);
+        setImage(null);
+      },
+      () => toast({ tone: "error", title: "Message not sent", description: "Please try again." })
     );
   };
 
@@ -217,17 +242,19 @@ export function Composer({ className }: { className?: string }) {
             ref={inputRef}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="Enter your response…"
-            aria-label="Message the Inner Circle"
+            placeholder={placeholder}
+            aria-label={label}
             maxLength={2000}
             className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-ink-subtle focus:outline-none focus-visible:outline-none focus-visible:ring-0"
           />
           <button type="button" onClick={() => setEmojiOpen((o) => !o)} aria-label="Insert emoji" aria-expanded={emojiOpen} className={iconBtn}>
             <Smile className="size-5" aria-hidden />
           </button>
-          <button type="button" onClick={() => openMeeting(true)} aria-label="Schedule a video session" className={iconBtn}>
-            <Video className="size-5" aria-hidden />
-          </button>
+          {onVideo && (
+            <button type="button" onClick={onVideo} aria-label="Schedule a video session" className={iconBtn}>
+              <Video className="size-5" aria-hidden />
+            </button>
+          )}
           <button type="button" onClick={() => imageRef.current?.click()} aria-label="Upload an image" className={iconBtn}>
             <Upload className="size-5" aria-hidden />
           </button>
@@ -252,7 +279,7 @@ export function Composer({ className }: { className?: string }) {
         </div>
         <button
           type="submit"
-          disabled={empty || send.isPending}
+          disabled={empty || sending}
           aria-label="Send message"
           className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-500 text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
         >

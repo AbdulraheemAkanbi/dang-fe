@@ -10,7 +10,7 @@ export function SpaceCard({ space }: { space: Space }) {
     <Card className="overflow-hidden">
       <div className="relative">
         <Image
-          src={space.coverUrl}
+          src={space.coverUrl} unoptimized={!space.coverUrl.startsWith("/")}
           alt=""
           width={510}
           height={125}

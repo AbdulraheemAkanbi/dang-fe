@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, Eye, Lock, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,9 @@ export function LogScreen() {
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<LogFilters, "search">>({ group: "all", moderatorId: "", range: "all", page: 1, pageSize: 10 });
   const { data, isPending } = useLog({ ...f, search: debounced });
-  const [openId, setOpenId] = useState<string | null>(null);
+  const params = useSearchParams();
+  // Arriving from "Unmask and open the record" opens that entry straight away.
+  const [openId, setOpenId] = useState<string | null>(params.get("entry"));
   const [exporting, setExporting] = useState(false);
   const now = data?.now ?? 0;
   const patch = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));

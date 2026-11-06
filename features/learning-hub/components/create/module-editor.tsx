@@ -43,8 +43,7 @@ export function ModuleEditor({
     <Card className="p-6">
       <h2 className="font-heading text-xl font-medium">Module {index + 1}</h2>
       <p className="mt-2 text-sm text-ink-muted">
-        Define the module title and structure, then add lessons and an optional
-        assessment.
+        Define the module title and structure, then add its lessons.
       </p>
 
       <div className="mt-6 space-y-5">

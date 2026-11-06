@@ -12,6 +12,7 @@ import type {
   ModerationDecision,
   SpaceInput,
   SpaceUpdate,
+  NewPostInput,
 } from "../type";
 
 export const communityKeys = {
@@ -149,12 +150,21 @@ export const useSetMemberRole = (id: string) =>
   );
 
 export const useCreatePost = (id: string) =>
-  useCommunityMutation((body: string) => communityService.createPost(id, body));
+  useCommunityMutation((input: NewPostInput) => communityService.createPost(id, input));
+
+export const useComposerSuggestions = (id: string) =>
+  useQuery({ queryKey: [...communityKeys.all, "composer", id], queryFn: () => communityService.composerSuggestions(id), staleTime: 60_000 });
 
 export const usePinPost = (id: string) =>
   useCommunityMutation((vars: { postId: string; isPinned: boolean }) =>
     communityService.setPostPinned(id, vars.postId, vars.isPinned)
   );
+
+export const useTogglePostLike = (id: string) =>
+  useCommunityMutation((postId: string) => communityService.togglePostLike(id, postId));
+
+export const useTogglePendingLike = (id: string) =>
+  useCommunityMutation((postId: string) => communityService.togglePendingLike(id, postId));
 
 export const useModeratePost = (id: string) =>
   useCommunityMutation(

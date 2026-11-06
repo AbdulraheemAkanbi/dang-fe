@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
 import { cn } from "@/lib/cn";
-import { useIcOverview, useInnerCircleUi } from "../hooks/use-inner-circle";
+import { useIcOverview, useInnerCircleUi, useSendMessage, useToggleReaction } from "../hooks/use-inner-circle";
 import type { IcStat } from "../types";
 import { Composer, MessageList } from "./chat";
 import { AvatarRow, MeetingHighlight, meetingWhen } from "./meeting-card";
@@ -31,6 +31,9 @@ function ViewAll({ href }: { href: string }) {
 
 export function OverviewScreen() {
   const range = useInnerCircleUi((s) => s.range);
+  const openMeeting = useInnerCircleUi((s) => s.setMeetingOpen);
+  const send = useSendMessage();
+  const react = useToggleReaction();
   const { data, isPending } = useIcOverview(range);
   const [first, ...rest] = data?.upcoming ?? [];
 
@@ -58,8 +61,8 @@ export function OverviewScreen() {
             <ViewAll href="/community/inner-circle/conversations" />
           </div>
           <div className="space-y-5 p-5">
-            {data ? <MessageList messages={data.recent} /> : <Skeleton className="h-64" />}
-            <Composer />
+            {data ? <MessageList messages={data.recent} onReact={(messageId, emoji) => react.mutate({ messageId, emoji })} /> : <Skeleton className="h-64" />}
+            <Composer label="Message the Inner Circle" onSend={(input) => send.mutateAsync(input)} sending={send.isPending} onVideo={() => openMeeting(true)} />
           </div>
         </Card>
 

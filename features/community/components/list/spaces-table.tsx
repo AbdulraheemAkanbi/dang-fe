@@ -50,7 +50,7 @@ export function SpacesTable({ spaces, isLoading, pageSize }: SpacesTableProps) {
           className="flex items-center gap-3"
         >
           <Image
-            src={s.coverUrl}
+            src={s.coverUrl} unoptimized={!s.coverUrl.startsWith("/")}
             alt=""
             width={72}
             height={52}

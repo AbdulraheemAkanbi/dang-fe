@@ -118,10 +118,28 @@ export interface SpacePost {
   body: string;
   tag: string;
   imageUrl?: string;
+  /** Photos added in the composer (data URLs in mock mode). */
+  images?: string[];
+  attachments?: PostAttachment[];
   createdAt: string;
   isPinned: boolean;
   likeCount: number;
+  /** The signed-in admin has liked it. */
+  likedByMe?: boolean;
   replyCount: number;
+}
+
+export interface PostAttachment {
+  id: string;
+  name: string;
+  sizeKb: number;
+  url: string;
+}
+
+export interface NewPostInput {
+  body: string;
+  images: string[];
+  attachments: PostAttachment[];
 }
 
 export interface PostAuthor {
@@ -149,6 +167,8 @@ export interface PendingPost {
   createdAt: string;
   /** Follow-up messages the author added to the same post. */
   thread: PendingReply[];
+  /** The signed-in admin liked it while reviewing; carried over if it is approved. */
+  likedByMe?: boolean;
 }
 
 export type ModerationDecision = "approve" | "reject";

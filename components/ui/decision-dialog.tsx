@@ -16,6 +16,7 @@ export function DecisionDialog({
   description,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
   confirmVariant = "dark",
   confirmDisabled,
   loading,
@@ -30,6 +31,7 @@ export function DecisionDialog({
   description: ReactNode;
   children?: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   confirmVariant?: "dark" | "danger" | "primary";
   confirmDisabled?: boolean;
   loading?: boolean;
@@ -54,7 +56,7 @@ export function DecisionDialog({
         {children && <div className="mt-4 space-y-4">{children}</div>}
         <div className="mt-6 flex justify-end gap-3">
           <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={loading}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button type="submit" variant={confirmVariant} size="lg" loading={loading} disabled={confirmDisabled}>
             {confirmLabel}

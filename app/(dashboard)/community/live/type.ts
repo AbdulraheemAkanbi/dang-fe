@@ -27,6 +27,8 @@ export interface LiveRoom {
   interestedCount: number;
   replyCount: number;
   likeCount: number;
+  /** The signed-in admin has liked the session post. */
+  likedByMe?: boolean;
   speakers: Person[];
 }
 

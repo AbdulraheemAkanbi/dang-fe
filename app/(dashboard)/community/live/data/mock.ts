@@ -74,6 +74,29 @@ function seed(spaceId: string): void {
   }
 }
 
+/* A Wealth Building room that starts a few minutes after load (for the starting-soon reminder). */
+rooms.set("room-soon", {
+  id: "room-soon",
+  spaceId: "space-1",
+  spaceName: "Wealth Building",
+  spaceCategory: "Finance",
+  title: "Saving for your first property",
+  hostName: "Aisha Aminu",
+  status: "upcoming",
+  startsAt: iso(25 * 60_000),
+  createdAt: iso(-2 * 3_600_000),
+  listenerCount: 0,
+  interestedCount: 38,
+  replyCount: 4,
+  likeCount: 19,
+  speakers: SPEAKER_CANDIDATES.slice(0, 2),
+});
+
+/** Every live or upcoming room, across spaces, starting before `before`. */
+export function roomsStartingBeforeMock(before: string): LiveRoom[] {
+  return [...rooms.values()].filter((r) => (r.status === "upcoming" || r.status === "live") && r.startsAt < before);
+}
+
 export function listRoomsMock(
   spaceId: string,
   status: "live" | "upcoming"
@@ -108,6 +131,13 @@ export function createRoomMock(input: LiveRoomInput): LiveRoom {
   };
   rooms.set(room.id, room);
   return room;
+}
+
+export function toggleRoomLikeMock(roomId: string): void {
+  const room = rooms.get(roomId);
+  if (!room) throw new Error("Live room not found");
+  const likedByMe = !room.likedByMe;
+  rooms.set(roomId, { ...room, likedByMe, likeCount: Math.max(0, room.likeCount + (likedByMe ? 1 : -1)) });
 }
 
 export function endRoomMock(roomId: string): void {

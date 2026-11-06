@@ -1,13 +1,13 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
+import { LikeButton, useLikeToggle } from "@/components/ui/like-button";
 import {
   Bookmark,
   ChevronRight,
-  Heart,
   Layers,
   MessageCircle,
   MoreHorizontal,
+  Paperclip,
   Pin,
   PinOff,
   Repeat2,
@@ -15,89 +15,24 @@ import {
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
-import { useForm } from "react-hook-form";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
-import { CURRENT_ADMIN } from "@/config/current-admin";
 import { cn } from "@/lib/cn";
 import { formatRelativeShort } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
 import {
-  useCreatePost,
   usePinPost,
   useSpace,
   useSpacePosts,
   useSpaceSidebar,
+  useTogglePostLike,
 } from "../../hooks/use-community";
-import { postSchema, type PostValues } from "../../schemas/post.schema";
 import type { SpacePost } from "../../type";
-
-function Composer({ spaceId }: { spaceId: string }) {
-  const create = useCreatePost(spaceId);
-  const toast = useToastStore((s) => s.push);
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<PostValues>({
-    resolver: zodResolver(postSchema),
-    defaultValues: { body: "" },
-  });
-
-  const submit = handleSubmit((values) =>
-    create.mutate(values.body, {
-      onSuccess: () => {
-        reset({ body: "" });
-        toast({ tone: "success", title: "Post published" });
-      },
-      onError: () =>
-        toast({
-          tone: "error",
-          title: "Couldn’t publish the post",
-          description: "Please try again.",
-        }),
-    })
-  );
-
-  return (
-    <Card className="p-4">
-      <form onSubmit={submit} noValidate className="flex items-start gap-3">
-        <Avatar
-          name={CURRENT_ADMIN.name}
-          src={CURRENT_ADMIN.avatarUrl}
-          className="size-11"
-        />
-        <div className="min-w-0 flex-1">
-          <textarea
-            aria-label="Write a post"
-            aria-invalid={errors.body ? true : undefined}
-            placeholder="Send updates on this space…"
-            rows={2}
-            className="w-full resize-none bg-transparent py-2 text-sm placeholder:text-ink-subtle"
-            {...register("body")}
-          />
-          {errors.body && (
-            <p className="text-xs text-danger">{errors.body.message}</p>
-          )}
-        </div>
-        <Button
-          type="submit"
-          size="md"
-          loading={create.isPending}
-          className="self-end rounded-full px-6"
-        >
-          Post
-        </Button>
-      </form>
-    </Card>
-  );
-}
+import { PostComposer, RichPostBody } from "./post-composer";
 
 function PostCard({
   post,
@@ -106,6 +41,8 @@ function PostCard({
   post: SpacePost;
   onTogglePin: () => void;
 }) {
+  const toggleLike = useTogglePostLike(post.spaceId);
+  const like = useLikeToggle({ liked: Boolean(post.likedByMe), count: post.likeCount, toggle: () => toggleLike.mutateAsync(post.id) });
   return (
     <Card className="p-4">
       {post.isPinned && (
@@ -147,24 +84,44 @@ function PostCard({
               ]}
             />
           </div>
-          <p className="mt-1 whitespace-pre-line text-sm leading-6">
-            {post.body}
-          </p>
+          {post.body && <RichPostBody text={post.body} className="mt-1" />}
+          {post.images && post.images.length > 0 && (
+            <div className={cn("mt-3 grid gap-2", post.images.length > 1 && "grid-cols-2")}>
+              {post.images.map((src, i) => (
+                <a key={i} href={src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-line">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={src} alt={`Photo ${i + 1} from ${post.author.name}`} className={cn("w-full object-cover", post.images!.length > 1 ? "h-44" : "max-h-80")} />
+                </a>
+              ))}
+            </div>
+          )}
+          {post.attachments && post.attachments.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {post.attachments.map((f) => (
+                <a key={f.id} href={f.url} download={f.name} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-[13px] text-ink hover:border-brand-200">
+                  <Paperclip className="size-3.5" aria-hidden />
+                  <span className="max-w-[200px] truncate">{f.name}</span>
+                </a>
+              ))}
+            </div>
+          )}
           <span className="mt-2 inline-block rounded bg-brand-50 px-2 py-0.5 text-xs text-brand-500">
             {post.tag}
           </span>
-          {/* Engagement is display-only: the admin app doesn't like or reply on members' behalf. */}
-          <div className="mt-3 flex items-center gap-4 text-ink" aria-hidden>
-            <Heart className="size-5 fill-danger text-danger" />
-            <MessageCircle className="size-5" />
-            <Repeat2 className="size-5" />
-            <span className="ml-auto flex items-center gap-4">
+          {/* Likes are the admin's own; reply/repost/save/share stay display-only. */}
+          <div className="mt-3 flex items-center gap-4 text-ink">
+            <LikeButton liked={like.liked} onClick={like.onClick} />
+            <span className="flex items-center gap-4" aria-hidden>
+              <MessageCircle className="size-5" />
+              <Repeat2 className="size-5" />
+            </span>
+            <span className="ml-auto flex items-center gap-4" aria-hidden>
               <Bookmark className="size-5" />
               <Send className="size-5" />
             </span>
           </div>
           <p className="mt-2 text-xs text-ink-muted">
-            {post.replyCount} replies • {post.likeCount} Likes
+            {post.replyCount} replies • {like.count} {like.count === 1 ? "Like" : "Likes"}
           </p>
         </div>
       </div>
@@ -312,7 +269,7 @@ export function FeedTab({ spaceId }: { spaceId: string }) {
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-4">
-        <Composer spaceId={spaceId} />
+        <PostComposer spaceId={spaceId} />
         {isPending ? (
           Array.from({ length: 3 }, (_, i) => (
             <Skeleton key={i} className="h-36" />

@@ -179,6 +179,15 @@ export const innerCircleService = {
     m.interested += m.reminded ? 1 : -1;
   },
 
+  async toggleMeetingLike(id: string): Promise<void> {
+    if (!isMockMode) return apiRequest<void>(`/inner-circle/meetings/${id}/like`, { method: "POST" });
+    await delay(150);
+    const m = meetingStore.find((x) => x.id === id);
+    if (!m) throw new ApiError(404, "Meeting not found");
+    m.liked = !m.liked;
+    m.likes = Math.max(0, m.likes + (m.liked ? 1 : -1));
+  },
+
   async listMembers(f: IcMemberFilters): Promise<IcMemberList> {
     if (!isMockMode)
       return apiRequest<IcMemberList>("/inner-circle/members", { query: { ...f } });

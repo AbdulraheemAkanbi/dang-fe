@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/cn';
+import { ReminderStack } from '@/features/reminders/components/reminder-stack';
 import { useUiStore } from '@/stores/ui-store';
 import { SidebarContent } from './sidebar';
 import { Topbar } from './topbar';
@@ -53,6 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className={cn('flex min-h-screen flex-col transition-[padding] duration-200', sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-[240px]')}>
         <Topbar />
         <main className="flex-1 px-4 py-6 lg:px-[24px]">{children}</main>
+        <ReminderStack />
         <footer className="border-t border-line bg-white py-4 text-center text-sm text-ink">
           Copyright © {new Date().getFullYear()} - DANG
         </footer>

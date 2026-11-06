@@ -1,9 +1,10 @@
 "use client";
 
+import { LikeButton, useLikeToggle } from "@/components/ui/like-button";
+import { useToggleRoomLike } from "../hooks/use-live";
 import {
   Bookmark,
   CalendarDays,
-  Heart,
   MessageCircle,
   MoreHorizontal,
   Repeat2,
@@ -30,6 +31,8 @@ interface LiveSessionCardProps {
 export function LiveSessionCard({ room, onJoin, onEnd }: LiveSessionCardProps) {
   const isLive = room.status === "live";
   const [reminded, setReminded] = useState(false);
+  const toggleLike = useToggleRoomLike();
+  const like = useLikeToggle({ liked: Boolean(room.likedByMe), count: room.likeCount, toggle: () => toggleLike.mutateAsync(room.id) });
 
   return (
     <article className="rounded-xl border border-line bg-white p-4">
@@ -134,17 +137,14 @@ export function LiveSessionCard({ room, onJoin, onEnd }: LiveSessionCardProps) {
             </div>
           )}
 
-          {/* Engagement row is display-only in the admin app */}
-          <div
-            aria-hidden
-            className="mt-3 flex items-center justify-between text-ink"
-          >
+          {/* Likes are the admin's own; the rest of the row is display-only. */}
+          <div className="mt-3 flex items-center justify-between text-ink">
             <div className="flex items-center gap-3">
-              <Heart className="size-5 fill-danger text-danger" />
-              <MessageCircle className="size-5" />
-              <Repeat2 className="size-5" />
+              <LikeButton liked={like.liked} onClick={like.onClick} label="session" />
+              <MessageCircle className="size-5" aria-hidden />
+              <Repeat2 className="size-5" aria-hidden />
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3" aria-hidden>
               <Bookmark className="size-5" />
               <Send className="size-5" />
             </div>
@@ -157,7 +157,7 @@ export function LiveSessionCard({ room, onJoin, onEnd }: LiveSessionCardProps) {
       >
         <AvatarStack people={room.speakers.slice(0, 2)} size={20} max={2} />
         <span>
-          {room.replyCount} replies • {room.likeCount} Likes
+          {room.replyCount} replies • {like.count} {like.count === 1 ? "Like" : "Likes"}
         </span>
       </div>
     </article>

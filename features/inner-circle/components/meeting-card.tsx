@@ -1,11 +1,12 @@
 "use client";
 
-import { CalendarDays, Heart, MessageCircle, Repeat2 } from "lucide-react";
+import { CalendarDays, MessageCircle, Repeat2 } from "lucide-react";
+import { LikeButton, useLikeToggle } from "@/components/ui/like-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { useToggleMeetingReminder } from "../hooks/use-inner-circle";
+import { useToggleMeetingReminder, useToggleMeetingLike } from "../hooks/use-inner-circle";
 import type { Meeting } from "../types";
 
 const TZ = "Africa/Lagos";
@@ -91,6 +92,8 @@ export function MeetingHighlight({ meeting, label }: { meeting: Meeting; label?:
 
 /** Post-style card on the Meetings & Sessions tab. */
 export function MeetingPost({ meeting }: { meeting: Meeting }) {
+  const toggleLike = useToggleMeetingLike();
+  const like = useLikeToggle({ liked: Boolean(meeting.liked), count: meeting.likes, toggle: () => toggleLike.mutateAsync(meeting.id) });
   return (
     <article className="rounded-card border border-line bg-white p-4">
       <div className="flex gap-3">
@@ -103,13 +106,15 @@ export function MeetingPost({ meeting }: { meeting: Meeting }) {
           <div className="mt-2 max-w-[560px]">
             <MeetingHighlight meeting={meeting} />
           </div>
-          <div className="mt-3 flex items-center gap-4 text-ink" aria-hidden>
-            <Heart className="size-5 fill-danger text-danger" />
-            <MessageCircle className="size-5" />
-            <Repeat2 className="size-5" />
+          <div className="mt-3 flex items-center gap-4 text-ink">
+            <LikeButton liked={like.liked} onClick={like.onClick} label="meeting" />
+            <span className="flex items-center gap-4" aria-hidden>
+              <MessageCircle className="size-5" />
+              <Repeat2 className="size-5" />
+            </span>
           </div>
           <p className="mt-2 text-xs text-ink-muted">
-            {meeting.replies} replies • {meeting.likes} Likes
+            {meeting.replies} replies • {like.count} {like.count === 1 ? "Like" : "Likes"}
           </p>
         </div>
       </div>

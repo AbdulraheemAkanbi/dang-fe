@@ -160,7 +160,7 @@ export function CommunityOverviewScreen() {
                   className="flex items-center gap-3 px-5 py-3 hover:bg-surface-page/60"
                 >
                   <Image
-                    src={space.coverUrl}
+                    src={space.coverUrl} unoptimized={!space.coverUrl.startsWith("/")}
                     alt=""
                     width={52}
                     height={52}

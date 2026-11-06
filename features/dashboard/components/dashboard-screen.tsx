@@ -1,5 +1,6 @@
 "use client";
 
+import { StartingSoonCard } from "@/features/reminders/components/starting-soon-card";
 import { CalendarDays, ChevronDown, FileDown, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -121,6 +122,8 @@ export function DashboardScreen() {
       </div>
 
       <QuickActions />
+
+      <StartingSoonCard />
 
       <div className="grid gap-5 xl:grid-cols-2 xl:gap-[24px]">
         <RecentActivities activities={data?.activities} />

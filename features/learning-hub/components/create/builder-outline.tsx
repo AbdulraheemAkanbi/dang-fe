@@ -16,7 +16,6 @@ interface BuilderOutlineProps {
   onAddModule: () => void;
   onAddLesson: (moduleId: string) => void;
   onEditLesson: (moduleId: string, lessonId: string) => void;
-  onAddAssessment: (moduleId: string) => void;
 }
 
 const linkButton = "rounded px-1 py-0.5 text-xs font-medium hover:underline";
@@ -30,7 +29,6 @@ export function BuilderOutline({
   onAddModule,
   onAddLesson,
   onEditLesson,
-  onAddAssessment,
 }: BuilderOutlineProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) =>
@@ -116,15 +114,6 @@ export function BuilderOutline({
                     >
                       + Add Lesson
                     </button>
-                    {module.lessons.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onAddAssessment(module.id)}
-                        className={cn(linkButton, "text-pink-accent")}
-                      >
-                        + Add Assessment
-                      </button>
-                    )}
                   </div>
                 </div>
               )}

@@ -102,7 +102,8 @@ export const WHY_OPTIONS: Record<ReportOutcome | "escalate" | "unmask", string[]
   ],
   dismissed: ["Nothing here breaks a rule", "Reported in error", "Personal disagreement, not a rule", "Already handled elsewhere"],
   escalate: ["I think this needs somebody more senior", "Possible risk to life", "Involves a moderator", "Legal or police request"],
-  unmask: ["Credible risk to life", "Credible risk to a child", "Request from the police with a warrant"],
+  // The four agreed in the safeguarding policy; the dialog offers nothing else.
+  unmask: ["Credible risk to life", "Credible risk to a child", "Credible risk of serious harm to someone else", "Request from the police with a warrant"],
 };
 
 /* ---------------- Reports ---------------- */

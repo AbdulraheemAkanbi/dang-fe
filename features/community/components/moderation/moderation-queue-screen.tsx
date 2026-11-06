@@ -1,10 +1,10 @@
 "use client";
 
+import { LikeButton, useLikeToggle } from "@/components/ui/like-button";
 import {
   ArrowLeft,
   Bookmark,
   Check,
-  Heart,
   Info,
   MessageCircle,
   MoreHorizontal,
@@ -27,7 +27,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { formatRelativeLong, formatRelativeShort } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
-import { useModeratePost, usePendingPosts } from "../../hooks/use-community";
+import { useModeratePost, usePendingPosts, useTogglePendingLike } from "../../hooks/use-community";
 import type { ModerationDecision, PendingPost, PostAuthor } from "../../type";
 
 function QueueCard({
@@ -41,6 +41,8 @@ function QueueCard({
   onSelect: () => void;
   onDecide: (decision: ModerationDecision) => void;
 }) {
+  const toggleLike = useTogglePendingLike(post.spaceId);
+  const like = useLikeToggle({ liked: Boolean(post.likedByMe), count: 0, toggle: () => toggleLike.mutateAsync(post.id) });
   return (
     <Card
       className={cn(
@@ -95,12 +97,14 @@ function QueueCard({
           <span className="mt-2 inline-block rounded bg-brand-50 px-2 py-0.5 text-xs text-brand-500">
             {post.tag}
           </span>
-          {/* Display-only, matching the feed: nothing is liked or shared until the post is approved. */}
-          <div className="mt-4 flex items-center gap-4 text-ink" aria-hidden>
-            <Heart className="size-5 fill-danger text-danger" />
-            <MessageCircle className="size-5" />
-            <Repeat2 className="size-5" />
-            <span className="ml-auto flex items-center gap-4">
+          {/* Your like is kept and shows on the post once it is approved; the rest is display-only. */}
+          <div className="mt-4 flex items-center gap-4 text-ink">
+            <LikeButton liked={like.liked} onClick={like.onClick} />
+            <span className="flex items-center gap-4" aria-hidden>
+              <MessageCircle className="size-5" />
+              <Repeat2 className="size-5" />
+            </span>
+            <span className="ml-auto flex items-center gap-4" aria-hidden>
               <Bookmark className="size-5" />
               <Send className="size-5" />
             </span>

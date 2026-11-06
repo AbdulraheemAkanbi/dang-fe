@@ -4,6 +4,8 @@ import {
   endRoomMock,
   getRoomMock,
   listRoomsMock,
+  roomsStartingBeforeMock,
+  toggleRoomLikeMock,
   SPEAKER_CANDIDATES,
 } from "../data/mock";
 import type {
@@ -30,6 +32,23 @@ export const liveService = {
       return listRoomsMock(spaceId, tab);
     }
     return apiRequest<LiveRoom[]>(`/events?space_id=${spaceId}&status=${tab}`);
+  },
+
+  /** Live and upcoming rooms in every space that start before `before` (ISO). */
+  async roomsStartingBefore(before: string): Promise<LiveRoom[]> {
+    if (isMockMode) {
+      await delay(150);
+      return roomsStartingBeforeMock(before);
+    }
+    return apiRequest<LiveRoom[]>(`/events?status=upcoming,live&starts_before=${encodeURIComponent(before)}`);
+  },
+
+  async toggleRoomLike(roomId: string): Promise<void> {
+    if (isMockMode) {
+      await delay(150);
+      return toggleRoomLikeMock(roomId);
+    }
+    return apiRequest<void>(`/events/${roomId}/like`, { method: "POST" });
   },
 
   async getRoom(roomId: string): Promise<LiveRoomDetail> {

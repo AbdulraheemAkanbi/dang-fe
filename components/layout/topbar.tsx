@@ -1,31 +1,25 @@
 'use client';
 
 import { Bell, ChevronDown, Menu, MessageCircle } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useUnreadMessages } from '@/features/messages/hooks/use-messages';
+import { useNotifications } from '@/features/notifications/hooks/use-notifications';
+import { cn } from '@/lib/cn';
 import { CURRENT_ADMIN } from '@/config/current-admin';
 import { useUiStore } from '@/stores/ui-store';
 import { Avatar } from '@/components/ui/avatar';
 import { SearchInput } from '@/components/ui/search-input';
 
-function IconButton({ label, badge, dot, children }: { label: string; badge?: number; dot?: boolean; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      className="relative flex size-9 items-center justify-center rounded-full text-ink-muted hover:bg-black/5"
-    >
-      {children}
-      {badge !== undefined && (
-        <span className="absolute right-0 top-0 flex size-4 items-center justify-center rounded-full bg-brand-500 text-[9px] font-semibold text-white">
-          {badge}
-        </span>
-      )}
-      {dot && <span className="absolute right-2 top-2 size-2 rounded-full bg-danger" />}
-    </button>
-  );
-}
-
 export function Topbar() {
   const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
+  const unread = useUnreadMessages().data ?? 0;
+  const pathname = usePathname();
+  const onMessages = pathname.startsWith('/messages');
+  // Settings lives under /notifications too, so the bell stays highlighted there.
+  const onNotifications = pathname.startsWith('/notifications');
+  // Same query the Notifications screen opens with, so the dot clears when items are marked read.
+  const unreadNotifications = useNotifications({ category: 'all', search: '', sort: 'newest' }).data?.unread.all ?? 0;
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-white px-4 lg:px-6">
@@ -48,12 +42,34 @@ export function Topbar() {
       />
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
-        <IconButton label="Messages" badge={5}>
+        <Link
+          href="/messages"
+          aria-label={unread ? `Messages, ${unread} unread` : 'Messages'}
+          aria-current={onMessages ? 'page' : undefined}
+          className={cn(
+            'relative flex size-9 items-center justify-center rounded-full text-ink-muted hover:bg-black/5',
+            onMessages && 'bg-brand-50 text-brand-500',
+          )}
+        >
           <MessageCircle className="size-5" />
-        </IconButton>
-        <IconButton label="Notifications" dot>
+          {unread > 0 && (
+            <span className="absolute right-0 top-0 flex min-w-4 items-center justify-center rounded-full bg-brand-500 px-1 text-[9px] font-semibold leading-4 text-white">
+              {unread > 9 ? '9+' : unread}
+            </span>
+          )}
+        </Link>
+        <Link
+          href="/notifications"
+          aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : 'Notifications'}
+          aria-current={onNotifications ? 'page' : undefined}
+          className={cn(
+            'relative flex size-9 items-center justify-center rounded-full text-ink-muted hover:bg-black/5',
+            onNotifications && 'bg-brand-50 text-brand-500',
+          )}
+        >
           <Bell className="size-5" />
-        </IconButton>
+          {unreadNotifications > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-danger" aria-hidden />}
+        </Link>
         <button type="button" className="flex items-center gap-3 rounded-lg py-1 pl-1 pr-2 hover:bg-black/5">
           <Avatar name={CURRENT_ADMIN.name} src={CURRENT_ADMIN.avatarUrl} online />
           <span className="hidden text-left leading-tight sm:block">

@@ -1,8 +1,9 @@
 "use client";
 
 import { LifeBuoy, LockOpen, TriangleAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Textarea } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useSafetySettings } from "@/features/settings/hooks/use-settings";
@@ -25,6 +26,8 @@ export function useCrisisActions() {
   const [message, setMessage] = useState("");
   const [why, setWhy] = useState("");
   const [attach, setAttach] = useState(true);
+  const [typed, setTyped] = useState("");
+  const router = useRouter();
   // The lines are kept in Settings › Safety so they are updated in one place.
   const safety = useSafetySettings();
   const resources = safety.data?.resources ?? [];
@@ -41,13 +44,14 @@ export function useCrisisActions() {
     } else if (kind === "unmask") {
       setWhy(WHY_OPTIONS.unmask[0] ?? "");
       setMessage("");
+      setTyped("");
     }
   };
   const close = () => setOpen(null);
   const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." });
 
-  const run = (input: Parameters<typeof act.mutate>[0]["input"], onDone: () => void) =>
-    act.mutate({ id: open?.signal.id ?? "", input }, { onSuccess: () => { setOpen(null); onDone(); }, onError: fail });
+  const run = (input: Parameters<typeof act.mutate>[0]["input"], onDone: (entryId: string) => void) =>
+    act.mutate({ id: open?.signal.id ?? "", input }, { onSuccess: (r) => { setOpen(null); onDone(r.entry.id); }, onError: fail });
 
   const markCheckedIn = (s: CrisisSignal) =>
     act.mutate(
@@ -148,14 +152,17 @@ export function useCrisisActions() {
         open={open?.kind === "unmask"}
         action="unmask"
         title="Unmask this anonymous member?"
-        description="Anonymous posts are stored with the identity kept apart from the post. This is a deliberate lookup for one person, for one reason."
-        confirmLabel="Unmask this member"
+        description="Anonymous posts are stored with the identity kept apart from the post. This is a deliberate lookup, allowed only where there is a credible risk to someone’s life."
+        confirmLabel="Unmask and open the record"
         confirmVariant="danger"
-        confirmDisabled={message.trim().length < 10}
+        confirmDisabled={message.trim().length < 10 || typed.trim().toUpperCase() !== "UNMASK"}
+        className="max-w-[540px]"
         onConfirm={() =>
-          run({ action: "unmask", why, message: message.trim() }, () =>
-            toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${s?.id}, written to the action log` })
-          )
+          run({ action: "unmask", why, message: message.trim() }, (entryId) => {
+            toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${s?.id}, written to the action log` });
+            // "Open the record": the permanent log entry, which is where the identity lookup is recorded.
+            router.push(`/community/moderation/log?entry=${entryId}`);
+          })
         }
       >
         <div role="alert" className="flex gap-3 rounded-lg border border-danger/20 bg-danger-soft p-3.5 text-danger">
@@ -168,17 +175,16 @@ export function useCrisisActions() {
         <div>
           <FieldLabel htmlFor="crisis-reason">Reason</FieldLabel>
           <Select id="crisis-reason" value={why} onChange={(e) => setWhy(e.target.value)} options={WHY_OPTIONS.unmask.map((w) => ({ value: w, label: w }))} />
+          <p className="mt-1.5 text-xs text-ink-subtle">The four reasons here are the ones agreed in the safeguarding policy. There is no other option.</p>
         </div>
         <div>
           <FieldLabel htmlFor="crisis-decide">What made you decide</FieldLabel>
-          <Textarea
-            id="crisis-decide"
-            rows={3}
-            required
-            value={message}
-            placeholder="Required. Written into the log next to your name."
-            onChange={(e) => setMessage(e.target.value)}
-          />
+          <Input id="crisis-decide" required value={message} placeholder="Required. Written into the log next to your name." onChange={(e) => setMessage(e.target.value)} />
+          {message.trim().length > 0 && message.trim().length < 10 && <p className="mt-1 text-xs text-ink-subtle">A little more, so whoever reads the log later understands why.</p>}
+        </div>
+        <div>
+          <FieldLabel htmlFor="crisis-unmask-confirm">Type UNMASK to confirm</FieldLabel>
+          <Input id="crisis-unmask-confirm" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} className="font-medium uppercase tracking-widest" />
         </div>
       </ActionDialog>
     </>
