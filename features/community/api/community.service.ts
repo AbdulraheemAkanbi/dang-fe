@@ -1,3 +1,5 @@
+import { spacesService } from "@/services/spaces.service";
+import { toSpace } from "./space-mapper";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
 import type { Paginated } from "@/types/common";
@@ -9,7 +11,6 @@ import {
   pendingStore,
   postStore,
   spaceStore,
-  SPACE_COVER,
 } from "../data/mock";
 import { SPACE_CATEGORIES } from "../data/options";
 import type { MemberFilters } from "../schemas/member-filters.schema";
@@ -57,7 +58,7 @@ function paginate<T>(all: T[], pageNo: number, pageSize: number): Paginated<T> {
 /** Chip counts are computed from the data (search applied, status chip not), so they always add up. */
 function countByStatus<T>(
   rows: T[],
-  isActive: (row: T) => boolean
+  isActive: (row: T) => boolean,
 ): StatusCounts {
   const active = rows.filter(isActive).length;
   return { all: rows.length, active, inactive: rows.length - active };
@@ -65,7 +66,7 @@ function countByStatus<T>(
 
 const matchesStatus = (
   status: "all" | "active" | "inactive",
-  isActive: boolean
+  isActive: boolean,
 ): boolean => status === "all" || isActive === (status === "active");
 
 function syncCounts(space: Space): void {
@@ -90,10 +91,10 @@ export const communityService = {
     const base = spaceStore.filter(
       (s) =>
         (!q || s.name.toLowerCase().includes(q)) &&
-        (!filters.category || s.category.id === filters.category)
+        (!filters.category || s.category.id === filters.category),
     );
     const matches = base.filter((s) =>
-      matchesStatus(filters.status, s.isActive)
+      matchesStatus(filters.status, s.isActive),
     );
     return {
       ...paginate(matches, filters.page, filters.pageSize),
@@ -108,40 +109,20 @@ export const communityService = {
   },
 
   async createSpace(input: SpaceInput): Promise<Space> {
-    if (!isMockMode)
-      return apiRequest<Space>("/spaces", { method: "POST", body: input });
-    await delay(500);
-    const now = new Date().toISOString();
-    const space: Space = {
-      id: createId(),
-      code: `SP-${String(spaceStore.length + 149).padStart(4, "0")}`,
-      name: input.name,
-      slug: input.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/(^-|-$)/g, ""),
-      description: input.description,
-      category: SPACE_CATEGORIES.find((c) => c.id === input.categoryId) ?? {
-        id: input.categoryId,
-        name: input.categoryId,
-      },
-      minimumTier: "free",
-      isActive: true,
-      coverUrl: input.coverUrl ?? SPACE_COVER,
-      coverFileName: input.coverFileName ?? "default-cover.jpg",
-      guidelines: input.guidelines ?? [],
-      memberCount: 0,
-      moderatorCount: 0,
-      postCount: 0,
-      createdAt: now,
-      updatedAt: now,
-      lastActivityAt: now,
-      createdBy: "Admin User",
-    };
-    spaceStore.unshift(space);
-    memberStore.set(space.id, []);
-    postStore.set(space.id, []);
-    return space;
+    const category =
+      SPACE_CATEGORIES.find((c) => c.id === input.categoryId)?.name ??
+      input.categoryId;
+    return toSpace(
+      await spacesService.createSpace({
+        name: input.name,
+        description: input.description,
+        category,
+        guidelines: input.guidelines?.join("\n"),
+        type: "CHANNEL",
+        minTier: "MEMBER",
+        isPrivate: false,
+      }),
+    );
   },
 
   async updateSpace(id: string, update: SpaceUpdate): Promise<Space> {
@@ -173,7 +154,7 @@ export const communityService = {
 
   async listMembers(
     spaceId: string,
-    filters: MemberFilters
+    filters: MemberFilters,
   ): Promise<MemberList> {
     if (!isMockMode)
       return apiRequest<MemberList>(`/spaces/${spaceId}/members`, {
@@ -186,10 +167,10 @@ export const communityService = {
         m.role === filters.role &&
         (!q ||
           m.name.toLowerCase().includes(q) ||
-          m.username.toLowerCase().includes(q))
+          m.username.toLowerCase().includes(q)),
     );
     const matches = base.filter((m) =>
-      matchesStatus(filters.status, m.isActive)
+      matchesStatus(filters.status, m.isActive),
     );
     return {
       ...paginate(matches, filters.page, filters.pageSize),
@@ -199,7 +180,7 @@ export const communityService = {
 
   async listCandidates(
     spaceId: string,
-    search: string
+    search: string,
   ): Promise<MemberCandidate[]> {
     if (!isMockMode)
       return apiRequest<MemberCandidate[]>(`/spaces/${spaceId}/candidates`, {
@@ -211,14 +192,14 @@ export const communityService = {
       (c) =>
         !q ||
         c.name.toLowerCase().includes(q) ||
-        c.username.toLowerCase().includes(q)
+        c.username.toLowerCase().includes(q),
     );
   },
 
   async addMembers(
     spaceId: string,
     userIds: string[],
-    role: MemberRole
+    role: MemberRole,
   ): Promise<void> {
     if (!isMockMode)
       return apiRequest<void>(`/spaces/${spaceId}/members`, {
@@ -256,7 +237,7 @@ export const communityService = {
     const space = findSpace(spaceId);
     memberStore.set(
       spaceId,
-      (memberStore.get(spaceId) ?? []).filter((m) => m.id !== memberId)
+      (memberStore.get(spaceId) ?? []).filter((m) => m.id !== memberId),
     );
     syncCounts(space);
   },
@@ -264,7 +245,7 @@ export const communityService = {
   async setMemberRole(
     spaceId: string,
     memberId: string,
-    role: MemberRole
+    role: MemberRole,
   ): Promise<void> {
     if (!isMockMode)
       return apiRequest<void>(`/spaces/${spaceId}/members/${memberId}`, {
@@ -274,7 +255,7 @@ export const communityService = {
     await delay(350);
     const space = findSpace(spaceId);
     const member = (memberStore.get(spaceId) ?? []).find(
-      (m) => m.id === memberId
+      (m) => m.id === memberId,
     );
     if (!member) throw new ApiError(404, "Member not found");
     member.role = role;
@@ -289,7 +270,7 @@ export const communityService = {
     return [...(postStore.get(spaceId) ?? [])].sort(
       (a, b) =>
         Number(b.isPinned) - Number(a.isPinned) ||
-        b.createdAt.localeCompare(a.createdAt)
+        b.createdAt.localeCompare(a.createdAt),
     );
   },
 
@@ -322,7 +303,7 @@ export const communityService = {
   async setPostPinned(
     spaceId: string,
     postId: string,
-    isPinned: boolean
+    isPinned: boolean,
   ): Promise<void> {
     if (!isMockMode)
       return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}`, {
@@ -336,18 +317,37 @@ export const communityService = {
   },
 
   /** People who can be @mentioned in a space (its members), plus tags already used there. */
-  async composerSuggestions(spaceId: string): Promise<{ people: SpaceMember[]; tags: string[] }> {
-    if (!isMockMode) return apiRequest(`/spaces/${spaceId}/composer-suggestions`);
+  async composerSuggestions(
+    spaceId: string,
+  ): Promise<{ people: SpaceMember[]; tags: string[] }> {
+    if (!isMockMode)
+      return apiRequest(`/spaces/${spaceId}/composer-suggestions`);
     await delay(150);
     const space = findSpace(spaceId);
-    const used = (postStore.get(spaceId) ?? []).flatMap((p) => [p.tag, ...(p.body.match(/#\w+/g) ?? [])]);
-    const base = [`#${space.category.name.replace(/\W+/g, "")}`, "#Wins", "#AskTheCommunity", "#Resources", "#Events", "#Introductions"];
-    return { people: (memberStore.get(spaceId) ?? []).filter((m) => m.isActive), tags: [...new Set([...base, ...used])].filter((t) => /^#\w+$/.test(t)) };
+    const used = (postStore.get(spaceId) ?? []).flatMap((p) => [
+      p.tag,
+      ...(p.body.match(/#\w+/g) ?? []),
+    ]);
+    const base = [
+      `#${space.category.name.replace(/\W+/g, "")}`,
+      "#Wins",
+      "#AskTheCommunity",
+      "#Resources",
+      "#Events",
+      "#Introductions",
+    ];
+    return {
+      people: (memberStore.get(spaceId) ?? []).filter((m) => m.isActive),
+      tags: [...new Set([...base, ...used])].filter((t) => /^#\w+$/.test(t)),
+    };
   },
 
   /** Like or unlike a feed post as the signed-in admin. */
   async togglePostLike(spaceId: string, postId: string): Promise<void> {
-    if (!isMockMode) return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/like`, { method: "POST" });
+    if (!isMockMode)
+      return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/like`, {
+        method: "POST",
+      });
     await delay(200);
     const post = (postStore.get(spaceId) ?? []).find((p) => p.id === postId);
     if (!post) throw new ApiError(404, "Post not found");
@@ -357,7 +357,11 @@ export const communityService = {
 
   /** Like a post still waiting for approval; members only see it once approved. */
   async togglePendingLike(spaceId: string, postId: string): Promise<void> {
-    if (!isMockMode) return apiRequest<void>(`/spaces/${spaceId}/posts/pending/${postId}/like`, { method: "POST" });
+    if (!isMockMode)
+      return apiRequest<void>(
+        `/spaces/${spaceId}/posts/pending/${postId}/like`,
+        { method: "POST" },
+      );
     await delay(200);
     const post = (pendingStore.get(spaceId) ?? []).find((p) => p.id === postId);
     if (!post) throw new ApiError(404, "Post not found");
@@ -382,11 +386,11 @@ export const communityService = {
 
   async listPendingPosts(
     spaceId: string,
-    search: string
+    search: string,
   ): Promise<PendingPost[]> {
     if (!isMockMode)
       return apiRequest<PendingPost[]>(
-        `/spaces/${spaceId}/posts/pending?search=${encodeURIComponent(search)}`
+        `/spaces/${spaceId}/posts/pending?search=${encodeURIComponent(search)}`,
       );
     await delay(300);
     findSpace(spaceId);
@@ -396,7 +400,7 @@ export const communityService = {
         !q ||
         p.author.name.toLowerCase().includes(q) ||
         p.body.toLowerCase().includes(q) ||
-        p.thread.some((r) => r.body.toLowerCase().includes(q))
+        p.thread.some((r) => r.body.toLowerCase().includes(q)),
     );
   },
 
@@ -405,7 +409,7 @@ export const communityService = {
     postId: string,
     decision: ModerationDecision,
     /** Optional note shown to the author when a post is rejected. */
-    reason?: string
+    reason?: string,
   ): Promise<void> {
     if (!isMockMode)
       return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/moderation`, {
@@ -419,7 +423,7 @@ export const communityService = {
     if (!post) throw new ApiError(404, "Post not found");
     pendingStore.set(
       spaceId,
-      queue.filter((p) => p.id !== postId)
+      queue.filter((p) => p.id !== postId),
     );
     if (decision === "approve") {
       const approved: SpacePost = {
