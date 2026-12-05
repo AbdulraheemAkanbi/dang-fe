@@ -1,7 +1,7 @@
 "use client";
 
-import { FileText, FolderOpen, Link2, Plus, Send, Smile, Upload, Video, X } from "lucide-react";
-import { Fragment, useRef, useState } from "react";
+import { FileText, FolderOpen, Link2, Pin, Plus, Send, Smile, Star, Upload, Video, X } from "lucide-react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/cn";
 import { createId } from "@/lib/id";
@@ -54,15 +54,26 @@ function AttachmentChip({ a, onRemove }: { a: Attachment; onRemove?: () => void 
   );
 }
 
-export function MessageItem({ m, onReact, mine }: { m: ChatMessage; onReact: (emoji: string) => void; mine?: boolean }) {
+export function MessageItem({ m, onReact, mine, actions }: { m: ChatMessage; onReact: (emoji: string) => void; mine?: boolean; actions?: ReactNode }) {
   return (
-    <li className="flex gap-3">
+    <li id={`msg-${m.id}`} className="group/msg relative flex scroll-mt-24 gap-3 rounded-xl">
+      {actions && (
+        <div className="absolute right-0 top-6 z-10 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+          {actions}
+        </div>
+      )}
       <Avatar name={m.author.name} src={m.author.avatarUrl} className="size-10" />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-[15px]">
           <span className="font-medium text-ink">{mine ? "You" : m.author.name}</span>
           {m.author.isAdmin && <span className="rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-500">Admin</span>}
           <time dateTime={m.at} className="text-sm text-ink-subtle">{time(m.at)}</time>
+          {m.pinned && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-500">
+              <Pin className="size-3 fill-current" aria-hidden /> Pinned
+            </span>
+          )}
+          {m.starred && <Star className="size-3.5 fill-[#f0a30a] text-[#f0a30a]" aria-label="Starred" />}
         </p>
         {m.body && (
           <p className="mt-2 inline-block max-w-[640px] whitespace-pre-line rounded-2xl rounded-tl-sm bg-surface-page px-3.5 py-2.5 text-sm leading-6 text-ink-muted">
@@ -108,9 +119,12 @@ export function MessageList({
   onReact,
   mineId,
   className,
+  renderActions,
 }: {
   messages: readonly ChatMessage[];
   onReact: (messageId: string, emoji: string) => void;
+  /** Hover toolbar per message (Inner Circle admin actions). */
+  renderActions?: (m: ChatMessage) => ReactNode;
   /** Author id shown as "You". */
   mineId?: string;
   className?: string;
@@ -129,7 +143,7 @@ export function MessageList({
                 <span className="h-px flex-1 bg-line" />
               </li>
             )}
-            <MessageItem m={m} mine={mineId !== undefined && m.author.id === mineId} onReact={(emoji) => onReact(m.id, emoji)} />
+            <MessageItem m={m} mine={mineId !== undefined && m.author.id === mineId} onReact={(emoji) => onReact(m.id, emoji)} actions={renderActions?.(m)} />
           </Fragment>
         );
       })}

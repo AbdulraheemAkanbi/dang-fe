@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { moderationKeys } from "@/features/moderation/hooks/use-moderation";
 import { settingsService } from "../api/settings.service";
-import type { AdminRole, AuditFilters, CrisisResource, ExportPart, ExportRange, GeneralSettings, Invite, ReportReasonSetting, SafetySettings } from "../types";
+import type { AdminAuditFilters, AdminRole, AuditFilters, CrisisResource, ExportPart, ExportRange, GeneralSettings, Invite, ReportReasonSetting, SafetySettings } from "../types";
 
 export const settingsKeys = {
   all: ["settings"] as const,
@@ -10,6 +10,7 @@ export const settingsKeys = {
   safety: () => [...settingsKeys.all, "safety"] as const,
   data: () => [...settingsKeys.all, "data"] as const,
   audit: (f: AuditFilters) => [...settingsKeys.all, "audit", f] as const,
+  adminAudit: (id: string, f: AdminAuditFilters) => [...settingsKeys.all, "audit", "admin", id, f] as const,
 };
 
 export const useGeneralSettings = () => useQuery({ queryKey: settingsKeys.general(), queryFn: () => settingsService.getGeneral() });
@@ -19,6 +20,9 @@ export const useSafetySettings = () => useQuery({ queryKey: settingsKeys.safety(
 export const useDataOverview = () => useQuery({ queryKey: settingsKeys.data(), queryFn: () => settingsService.getData() });
 export const useAudit = (f: AuditFilters) =>
   useQuery({ queryKey: settingsKeys.audit(f), queryFn: () => settingsService.listAudit(f), placeholderData: keepPreviousData });
+
+export const useAdminAudit = (id: string, f: AdminAuditFilters) =>
+  useQuery({ queryKey: settingsKeys.adminAudit(id, f), queryFn: () => settingsService.adminAudit(id, f), placeholderData: keepPreviousData, retry: false });
 
 function useSettingsMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
   const qc = useQueryClient();
@@ -33,7 +37,7 @@ function useSettingsMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResul
 }
 
 export const useUpdateGeneral = () => useSettingsMutation((patch: Partial<GeneralSettings>) => settingsService.updateGeneral(patch));
-export const useInviteAdmin = () => useSettingsMutation((v: { email: string; role: Invite["role"] }) => settingsService.invite(v.email, v.role));
+export const useInviteAdmin = () => useSettingsMutation((v: { name: string; email: string; role: Invite["role"] }) => settingsService.invite(v.name, v.email, v.role));
 export const useChangeRole = () =>
   useSettingsMutation((v: { kind: "admin" | "invite"; id: string; role: Exclude<AdminRole, "owner"> }) => settingsService.changeRole(v.kind, v.id, v.role));
 export const useRemoveAdmin = () => useSettingsMutation((id: string) => settingsService.removeAdmin(id));

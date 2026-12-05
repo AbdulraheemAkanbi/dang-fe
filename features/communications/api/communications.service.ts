@@ -72,6 +72,8 @@ function applyInput(a: Announcement, input: AnnouncementInput) {
   a.audience = input.audience;
   a.opensId = input.opensId;
   a.opensUrl = input.opensUrl;
+  a.image = input.image;
+  a.timezone = input.timezone;
   a.updatedAt = new Date().toISOString();
   if (input.when === "now") {
     a.status = "sent";

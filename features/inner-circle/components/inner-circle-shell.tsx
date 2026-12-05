@@ -9,13 +9,16 @@ import { useToastStore } from "@/stores/toast-store";
 import { innerCircleService } from "../api/inner-circle.service";
 import { useInnerCircleUi } from "../hooks/use-inner-circle";
 import type { RangePreset } from "../types";
+import { CircleSettingsDrawer } from "./circle-settings-drawer";
 import { CreateMeetingDrawer } from "./create-meeting-drawer";
+import { StrikesDrawer } from "./strikes-drawer";
 
 const TABS: readonly TabNavItem[] = [
   { label: "Overview", href: "/community/inner-circle", exact: true },
   { label: "Conversations", href: "/community/inner-circle/conversations" },
   { label: "Meetings & Sessions", href: "/community/inner-circle/meetings" },
   { label: "Members", href: "/community/inner-circle/members" },
+  { label: "Rules", href: "/community/inner-circle/rules" },
 ];
 
 const RANGE_LABEL: Record<RangePreset, string> = {
@@ -39,7 +42,7 @@ const csvCell = (v: string | number) => {
 };
 
 export function InnerCircleShell({ children }: { children: ReactNode }) {
-  const { range, setRange, meetingOpen, setMeetingOpen } = useInnerCircleUi();
+  const { range, setRange, meetingOpen, editingMeetingId, setMeetingOpen } = useInnerCircleUi();
   const toast = useToastStore((s) => s.push);
   const stamp = () => new Date().toISOString().slice(0, 10);
 
@@ -108,7 +111,9 @@ export function InnerCircleShell({ children }: { children: ReactNode }) {
       </div>
       <TabNav items={TABS} ariaLabel="Inner Circle sections" />
       {children}
-      <CreateMeetingDrawer open={meetingOpen} onClose={() => setMeetingOpen(false)} />
+      <CreateMeetingDrawer open={meetingOpen} meetingId={editingMeetingId} onClose={() => setMeetingOpen(false)} />
+      <CircleSettingsDrawer />
+      <StrikesDrawer />
     </div>
   );
 }

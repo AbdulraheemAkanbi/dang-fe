@@ -29,10 +29,12 @@ const inviteLink = (i: Invite) => `${typeof window === "undefined" ? "" : window
 export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToastStore((s) => s.push);
   const invite = useInviteAdmin();
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<GrantRole>("moderator");
   const [error, setError] = useState("");
   const close = () => {
+    setName("");
     setEmail("");
     setRole("moderator");
     setError("");
@@ -46,15 +48,15 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
       title="Invite somebody into the admin"
       description="They get an email with a link that expires in seven days. Nothing is visible to them until they accept."
       confirmLabel="Send the invite"
-      confirmDisabled={!email.includes("@")}
+      confirmDisabled={name.trim().length < 2 || !email.includes("@")}
       loading={invite.isPending}
       onCancel={close}
       onConfirm={() =>
         invite.mutate(
-          { email, role },
+          { name, email, role },
           {
             onSuccess: (i) => {
-              toast({ tone: "success", icon: Mail, title: "Invite sent", description: `${i.email} as ${ROLE_LABEL[i.role]}, expires in 7 days` });
+              toast({ tone: "success", icon: Mail, title: "Invite sent", description: `${i.name} (${i.email}) as ${ROLE_LABEL[i.role]}, expires in 7 days` });
               close();
             },
             onError: (e) => setError(e instanceof Error ? e.message : "Couldn’t send the invite."),
@@ -62,6 +64,19 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
         )
       }
     >
+      <div>
+        <FieldLabel htmlFor="inv-name">Full name</FieldLabel>
+        <Input
+          id="inv-name"
+          autoComplete="off"
+          value={name}
+          placeholder="e.g. Amara Johnson"
+          onChange={(e) => {
+            setName(e.target.value);
+            setError("");
+          }}
+        />
+      </div>
       <div>
         <FieldLabel htmlFor="inv-email">Email address</FieldLabel>
         <Input
@@ -142,7 +157,7 @@ export function AdminsTab() {
             trigger={<MoreVertical className="size-4" aria-hidden />}
             items={[
               { id: "role", label: "Change the role", icon: icon(Award), onSelect: () => startChange({ kind: "admin", id: a.id, name: a.name, role: a.role as GrantRole }) },
-              { id: "log", label: "See what they did", icon: icon(History), onSelect: () => router.push(`/settings/audit?who=${a.id}`) },
+              { id: "log", label: "See what they did", icon: icon(History), onSelect: () => router.push(`/settings/audit/${a.id}`) },
               { id: "remove", label: "Remove from the admin", tone: "danger", divider: true, icon: icon(UserMinus), onSelect: () => setRemoving(a) },
             ]}
           />
@@ -156,12 +171,12 @@ export function AdminsTab() {
       header: "Person",
       cell: (i) => (
         <span className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-full bg-surface-page text-ink-muted">
-            <Mail className="size-4" aria-hidden />
-          </span>
+          <Avatar name={i.name} className="size-10" />
           <span>
-            <span className="block font-medium text-ink">{i.email}</span>
-            <span className="block text-xs text-ink-subtle">Invited {lastActive(i.invitedAt, now).toLowerCase()}</span>
+            <span className="block font-medium text-ink">{i.name}</span>
+            <span className="block text-xs text-ink-subtle">
+              {i.email} · invited {lastActive(i.invitedAt, now).toLowerCase()}
+            </span>
           </span>
         </span>
       ),
@@ -182,7 +197,7 @@ export function AdminsTab() {
       className: "w-12",
       cell: (i) => (
         <DropdownMenu
-          label={`Actions for ${i.email}`}
+          label={`Actions for ${i.name}`}
           width={220}
           triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
           trigger={<MoreVertical className="size-4" aria-hidden />}
@@ -193,7 +208,7 @@ export function AdminsTab() {
               icon: icon(Mail),
               onSelect: () => resend.mutate(i.id, { onSuccess: () => toast({ tone: "success", icon: Mail, title: "Invite resent", description: `${i.email}, a new 7 day link` }), onError: fail }),
             },
-            { id: "role", label: "Change the role", icon: icon(Award), onSelect: () => startChange({ kind: "invite", id: i.id, name: i.email, role: i.role }) },
+            { id: "role", label: "Change the role", icon: icon(Award), onSelect: () => startChange({ kind: "invite", id: i.id, name: i.name, role: i.role }) },
             {
               id: "copy",
               label: "Copy the link",

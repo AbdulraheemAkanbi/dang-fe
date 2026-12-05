@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { ACCESS_SHORT, AUDIENCE, TYPE_LABEL } from "../data/mock";
+import { ACCESS_SHORT, AUDIENCE, GROUP_STYLE, TYPE_LABEL } from "../data/mock";
 import {
   useDeleteContent,
   useDuplicateContent,
@@ -124,6 +124,14 @@ export function AccessCell({ access }: { access: ContentAccess }) {
     <Badge tone="violet" className="whitespace-nowrap px-2.5 py-1 text-[13px] font-medium">
       {ACCESS_SHORT[access]}
     </Badge>
+  );
+}
+
+export function GroupPill({ group }: { group: string }) {
+  return (
+    <span className={cn("inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[13px]", GROUP_STYLE[group] ?? "bg-surface-page text-ink-muted")}>
+      {group}
+    </span>
   );
 }
 

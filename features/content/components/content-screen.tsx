@@ -1,26 +1,21 @@
 "use client";
 
 import {
-  CircleCheck,
   Clock,
   Copy,
   Eye,
   EyeOff,
   FileText,
+  MessageCircle,
   MoreVertical,
   Pencil,
   Pin,
   PinOff,
-  Plus,
-  ShieldCheck,
   Sparkles,
   Trash2,
-  User,
-  Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import { LinkButton } from "@/components/ui/button";
+import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -32,14 +27,14 @@ import { StatCard } from "@/components/ui/stat-card";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
-import { ACCESS_SHORT, FOUNDER, TYPE_LABEL } from "../data/mock";
+import { ACCESS_ORDER, ACCESS_SHORT, GROUPS, SERIES, TYPE_LABEL } from "../data/mock";
 import { useContentList, useContentStats } from "../hooks/use-content";
-import type { ContentAccess, ContentFilters, ContentItem, ContentType } from "../types";
+import type { ContentFilters, ContentItem, ContentType, TierSummary } from "../types";
 import { PerformanceDrawer } from "./performance-drawer";
 import {
-  AccessCell,
   ContentStatusBadge,
   formatWhen,
+  GroupPill,
   Kicker,
   TYPE_STYLE,
   TypePill,
@@ -56,19 +51,32 @@ const TYPE_ICON = (t: ContentType, cls = "") => {
   );
 };
 
-const ACCESS_ICON: Record<ContentAccess, ReactNode> = {
-  everyone: <Users className="size-4 text-ink-muted" aria-hidden />,
-  baby: <User className="size-4 text-ink-muted" aria-hidden />,
-  boss: <User className="size-4 text-ink-muted" aria-hidden />,
-  leader: <ShieldCheck className="size-4 text-ink-muted" aria-hidden />,
-};
+function TierStrip({ label, t }: { label: string; t: TierSummary }) {
+  const cells: Array<[string, string]> = [
+    [t.pieces.toLocaleString("en-NG"), `Pieces for ${label}`],
+    [t.members.toLocaleString("en-NG"), "Members who can see them"],
+    [`${t.avgCompletion}%`, "Average completion"],
+    [t.openedPerMember.toFixed(1), "Pieces opened per member"],
+    [t.upgrades.toLocaleString("en-NG"), "Upgrades credited to these"],
+  ];
+  return (
+    <dl className="mt-4 grid grid-cols-2 gap-y-4 rounded-lg bg-brand-50/60 px-5 py-4 sm:grid-cols-3 lg:grid-cols-5 lg:divide-x lg:divide-brand-100">
+      {cells.map(([value, caption], i) => (
+        <div key={caption} className={cn("flex flex-col-reverse", i > 0 && "lg:pl-5")}>
+          <dt className="mt-0.5 text-xs text-brand-500/80">{caption}</dt>
+          <dd className="text-[22px] font-medium leading-7 text-brand-500">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function ContentScreen() {
   const router = useRouter();
   const actions = useContentActions();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
-  const [f, setF] = useState<Omit<ContentFilters, "search">>({ status: "all", type: "all", access: "all", page: 1, pageSize: 10 });
+  const [f, setF] = useState<Omit<ContentFilters, "search">>({ status: "all", type: "all", access: "everyone", group: "", series: "", page: 1, pageSize: 10 });
   const { data, isPending } = useContentList({ ...f, search: debounced });
   const { data: stats, isPending: statsPending } = useContentStats();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -87,6 +95,7 @@ export function ContentScreen() {
     if (c.status === "published")
       return [
         edit,
+        { id: "open", label: "Open with replies", icon: <MessageCircle className="size-4" aria-hidden />, onSelect: () => router.push(`/content/${c.id}`) },
         { id: "perf", label: "See performance", icon: <Sparkles className="size-4" aria-hidden />, onSelect: () => setPerformance(c.id) },
         dup,
         {
@@ -155,7 +164,7 @@ export function ContentScreen() {
       cell: (c) => (
         <button
           type="button"
-          onClick={() => (c.status === "published" ? setPerformance(c.id) : router.push(`/content/${c.id}/edit`))}
+          onClick={() => router.push(c.status === "published" ? `/content/${c.id}` : `/content/${c.id}/edit`)}
           className="group flex max-w-[400px] items-center gap-4 text-left"
         >
           <TypeTile item={c} />
@@ -170,7 +179,7 @@ export function ContentScreen() {
       ),
     },
     { id: "type", header: "Type", cell: (c) => <TypePill type={c.type} /> },
-    { id: "access", header: "Access", cell: (c) => <AccessCell access={c.access} /> },
+    { id: "group", header: "Group", cell: (c) => <GroupPill group={c.group} /> },
     {
       id: "date",
       header: "Date",
@@ -180,6 +189,20 @@ export function ContentScreen() {
       id: "views",
       header: "Views",
       cell: (c) => (c.status === "published" ? <span className="font-medium text-ink">{c.views.toLocaleString("en-NG")}</span> : <span className="text-ink-subtle">—</span>),
+    },
+    {
+      id: "replies",
+      header: "Replies",
+      cell: (c) =>
+        c.status === "published" ? (
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <MessageCircle className="size-4 text-ink-muted" aria-hidden />
+            <span className="sr-only">Replies:</span>
+            {c.replies.toLocaleString("en-NG")}
+          </span>
+        ) : (
+          <span className="text-ink-subtle">—</span>
+        ),
     },
     { id: "status", header: "Status", cell: (c) => <ContentStatusBadge status={c.status} /> },
     {
@@ -202,16 +225,6 @@ export function ContentScreen() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-[30px] font-medium">Content</h1>
-          <p className="mt-1 text-sm text-ink-muted">Create and schedule what members see from {FOUNDER}.</p>
-        </div>
-        <LinkButton href="/content/new" variant="dark" size="lg" leftIcon={<Plus className="size-4" aria-hidden />}>
-          New content
-        </LinkButton>
-      </div>
-
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Published"
@@ -240,12 +253,13 @@ export function ContentScreen() {
           trend={{ changePercent: stats?.viewsChange ?? 0, periodLabel: "vs last month" }}
         />
         <StatCard
-          label="Average completion"
+          label="Replies this month"
           loading={statsPending}
-          value={`${stats?.avgCompletion ?? 0}%`}
-          icon={CircleCheck}
-          tone="warning"
-          trend={{ changePercent: stats?.completionChange ?? 0, periodLabel: "vs last month" }}
+          value={stats?.repliesThisMonth.toLocaleString("en-NG") ?? ""}
+          icon={MessageCircle}
+          tone="success"
+          trend={{ changePercent: stats?.repliesChange ?? 0, periodLabel: "vs last month" }}
+          trendText={`${(stats?.repliesChange ?? 0) >= 0 ? "+" : ""}${stats?.repliesChange ?? 0}`}
         />
       </div>
 
@@ -261,6 +275,36 @@ export function ContentScreen() {
             { value: "draft", label: "Drafts", count: data?.statusCounts.draft },
           ]}
         />
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          <div role="tablist" aria-label="Tier" className="flex flex-wrap items-center gap-1.5">
+            {ACCESS_ORDER.map((a) => {
+              const active = f.access === a;
+              return (
+                <button
+                  key={a}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => patch({ access: a })}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-2 rounded-md px-3 text-[13px] transition-colors",
+                    active ? "bg-white font-medium text-ink shadow-[0_1px_3px_rgb(0_0_0/0.12)] ring-1 ring-line" : "text-ink-muted hover:bg-surface-page hover:text-ink"
+                  )}
+                >
+                  {a !== "everyone" && <span aria-hidden className={cn("size-1.5 rounded-full", active ? "bg-ink" : "bg-ink-subtle")} />}
+                  {ACCESS_SHORT[a]}
+                  <span className={cn("rounded px-1.5 text-[11px] leading-5", active ? "bg-brand-50 text-brand-500" : "bg-surface-page text-ink-subtle")}>
+                    {data?.accessCounts[a] ?? "·"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-ink-subtle">
+            <Eye className="size-3.5" aria-hidden /> Engagement below is for this tier only
+          </p>
+        </div>
+        {f.access !== "everyone" && data && <TierStrip label={ACCESS_SHORT[f.access]} t={data.tier} />}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <SearchInput
             aria-label="Search content"
@@ -289,19 +333,29 @@ export function ContentScreen() {
             ]}
           />
           <OptionPicker
-            label="Access"
-            value={f.access}
-            onChange={(access) => patch({ access })}
-            trigger={f.access === "all" ? "Access" : ACCESS_SHORT[f.access]}
-            className="w-auto min-w-[120px]"
-            menuClassName="w-[300px]"
+            label="Group"
+            value={f.group}
+            onChange={(group: string) => patch({ group })}
+            trigger={f.group || "Group"}
+            className="w-auto min-w-[110px]"
+            menuClassName="w-[260px]"
             align="end"
             options={[
-              { value: "all", label: "Any access" },
-              { value: "everyone", label: "Everyone", count: data?.accessCounts.everyone, icon: ACCESS_ICON.everyone, divider: true },
-              { value: "baby", label: "Dang Baby and up", count: data?.accessCounts.baby, icon: ACCESS_ICON.baby },
-              { value: "boss", label: "Dang Boss and up", count: data?.accessCounts.boss, icon: ACCESS_ICON.boss },
-              { value: "leader", label: "Dang Leader only", count: data?.accessCounts.leader, icon: ACCESS_ICON.leader },
+              { value: "", label: "All groups" },
+              ...GROUPS.map((g, i) => ({ value: g, label: g, count: data?.groupCounts[g], divider: i === 0 })),
+            ]}
+          />
+          <OptionPicker
+            label="Series"
+            value={f.series}
+            onChange={(series: string) => patch({ series })}
+            trigger={f.series || "Series"}
+            className="w-auto min-w-[110px]"
+            menuClassName="w-[280px]"
+            align="end"
+            options={[
+              { value: "", label: "Any series" },
+              ...SERIES.map((x, i) => ({ value: x, label: x, count: data?.seriesCounts[x], divider: i === 0 })),
             ]}
           />
         </div>
@@ -328,7 +382,7 @@ export function ContentScreen() {
             isLoading={isPending}
             minWidth={1080}
             emptyState={
-              debounced || f.status !== "all" || f.type !== "all" || f.access !== "all"
+              debounced || f.status !== "all" || f.type !== "all" || f.group || f.series
                 ? "No content matches these filters."
                 : "Nothing here yet. Create your first piece of content."
             }

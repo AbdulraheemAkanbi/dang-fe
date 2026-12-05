@@ -1,7 +1,7 @@
 import type { PlanId } from "@/features/members/types";
 
 export type ReportKind = "post" | "reply" | "message" | "profile";
-export type ReportReason = "harassment" | "spam" | "impersonation" | "privacy" | "misinformation" | "off_topic" | "other";
+export type ReportReason = "threat" | "harassment" | "spam" | "impersonation" | "privacy" | "misinformation" | "off_topic" | "other";
 export type Priority = "high" | "normal" | "low";
 export type ReportStatus = "open" | "in_review" | "resolved";
 export type ReportScope = "all" | "unassigned" | "mine" | "resolved";
@@ -74,6 +74,18 @@ export interface Report {
   prior: PriorRecord[];
 }
 
+/** The reported member's record, for the hover card in the Reports table. */
+export interface AuthorRecord {
+  /** Upheld warnings and suspensions. */
+  strikes: number;
+  /** Every report raised against them. */
+  reports: number;
+  posts: number;
+  spaces: number;
+}
+
+export type ReportRow = Report & { record: AuthorRecord };
+
 export interface ReportFilters {
   scope: ReportScope;
   search: string;
@@ -85,7 +97,7 @@ export interface ReportFilters {
 }
 
 export interface ReportList {
-  items: Report[];
+  items: ReportRow[];
   page: number;
   pageSize: number;
   totalItems: number;
@@ -94,6 +106,8 @@ export interface ReportList {
   kindCounts: Record<ReportKind | "all", number>;
   reasonCounts: Record<ReportReason | "all", number>;
   priorityCounts: Record<Priority | "all", number>;
+  /** Open (unresolved) cases per admin id, for the Assign dialog. */
+  openByAssignee: Record<string, number>;
   now: number;
 }
 
@@ -109,6 +123,8 @@ export interface ModerationStats {
   /** Tab badges. */
   reportsBadge: number;
   crisisBadge: number;
+  /** Anonymous posts waiting for a moderator. */
+  anonBadge: number;
 }
 
 /* ---------------- Crisis signals ---------------- */
@@ -162,7 +178,9 @@ export type LogAction =
   | "checkin"
   | "resources"
   | "checked_in"
-  | "escalate";
+  | "escalate"
+  | "approve"
+  | "reject";
 
 /** Groups in the Action filter. */
 export type LogActionGroup = "warnings" | "suspensions" | "bans" | "removed" | "dismissed" | "unmasks";
@@ -222,3 +240,80 @@ export type CrisisActionInput =
   | { action: "checked_in" }
   | { action: "escalate"; why: string; message: string }
   | { action: "unmask"; why: string; message: string };
+
+/* ---------------- Anonymous queue ---------------- */
+
+export type AnonStatus = "waiting" | "approved" | "rejected";
+export type AnonScope = AnonStatus | "flagged";
+/** System marks: "Check this one" (safety language) or "Looks like spam". */
+export type AnonFlag = "check" | "spam";
+export type AnonWait = "any" | "under1h" | "1to3h" | "over3h";
+export type AnonRejectReason = "selling" | "identifies" | "unkind" | "not_anonymous" | "off_topic" | "other";
+
+export interface AnonMark {
+  kind: "safety" | "spam" | "clear";
+  title: string;
+  detail: string;
+}
+
+export interface AnonPost {
+  /** "ANON-0412". */
+  id: string;
+  text: string;
+  space: string;
+  submittedAt: string;
+  status: AnonStatus;
+  flag: AnonFlag | null;
+  /** Why it is marked, shown on the review page. */
+  marks: AnonMark[];
+  decidedAt?: string;
+  decidedById?: string;
+  rejectReason?: AnonRejectReason;
+  rejectNote?: string;
+  /** Crisis resources sent without approving or rejecting. */
+  resourcesSentAt?: string;
+  unmasked: boolean;
+}
+
+export interface AnonFilters {
+  scope: AnonScope;
+  search: string;
+  space: string;
+  wait: AnonWait;
+  flag: AnonFlag | "none" | "all";
+  page: number;
+  pageSize: number;
+}
+
+export interface AnonList {
+  items: AnonPost[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  scopeCounts: Record<AnonScope, number>;
+  spaceCounts: Record<string, number>;
+  now: number;
+}
+
+export interface AnonStats {
+  waiting: number;
+  waitingChange: number;
+  /** Minutes the oldest waiting post has waited, or null when nothing waits. */
+  oldestMinutes: number | null;
+  approvedThisWeek: number;
+  approvedChange: number;
+  rejectedThisWeek: number;
+  rejectedChange: number;
+  /** Hours a post may wait before it breaks the promise. */
+  promiseHours: number;
+}
+
+/** One post on the review page, with its place in the waiting queue. */
+export interface AnonReview extends AnonPost {
+  position: number;
+  waitingTotal: number;
+  previousId: string | null;
+  nextId: string | null;
+  now: number;
+}

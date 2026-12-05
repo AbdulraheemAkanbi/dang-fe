@@ -5,10 +5,12 @@ import { ResetPasswordForm } from "@/features/auth/components/reset-password-for
 
 export const metadata: Metadata = { title: "Reset Password" };
 
-export default function ResetPasswordPage() {
+/** The emailed link lands here with `?token=`. */
+export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string | string[] }> }) {
+  const { token } = await searchParams;
   return (
     <AuthShell showcase={<MosaicPanel headline="New password, same DANG glow." rows={RESET_MOSAIC} />}>
-      <ResetPasswordForm />
+      <ResetPasswordForm token={typeof token === "string" ? token : undefined} />
     </AuthShell>
   );
 }

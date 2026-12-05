@@ -2,12 +2,10 @@
 
 import { ArrowDownUp, ArrowRight, MoreVertical } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { FilterChips } from "@/components/ui/filter-chips";
@@ -17,9 +15,9 @@ import { ViewToggle, type ViewMode } from "@/components/ui/view-toggle";
 import { EngagementBar, monthYear, StatusPill } from "@/features/members/components/shared";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatRelativeLong } from "@/lib/format";
-import { useToastStore } from "@/stores/toast-store";
-import { useIcMembers, useRemoveIcMember } from "../hooks/use-inner-circle";
+import { useIcMembers } from "../hooks/use-inner-circle";
 import type { IcMember, IcMemberFilters, IcMemberSort } from "../types";
+import { useCircleMemberActions } from "./member-actions";
 
 const SORT_LABEL: Record<IcMemberSort, string> = {
   newest: "Newest",
@@ -32,17 +30,14 @@ const SORT_LABEL: Record<IcMemberSort, string> = {
  * Inner Circle members. `compact` (Overview) hides the status chips and pager and links to the full tab.
  */
 export function MembersPanel({ compact = false }: { compact?: boolean }) {
-  const router = useRouter();
-  const toast = useToastStore((s) => s.push);
+  const actions = useCircleMemberActions();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<IcMemberFilters, "search">>({ status: "all", sort: "newest", page: 1, pageSize: 10 });
   const filters = { ...f, search: debounced };
   const { data, isPending } = useIcMembers(filters);
-  const remove = useRemoveIcMember();
   const [view, setView] = useState<ViewMode>("list");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [removing, setRemoving] = useState<IcMember[] | null>(null);
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((m) => selected.has(m.id));
 
@@ -57,12 +52,10 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
   const rowMenu = (m: IcMember) => (
     <DropdownMenu
       label={`Actions for ${m.name}`}
+      width={230}
       triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
       trigger={<MoreVertical className="size-4" aria-hidden />}
-      items={[
-        { id: "profile", label: "View profile", onSelect: () => router.push(`/members/${m.id}`) },
-        { id: "remove", label: "Remove from Inner Circle", tone: "danger", divider: true, onSelect: () => setRemoving([m]) },
-      ]}
+      items={actions.items(m)}
     />
   );
 
@@ -92,7 +85,11 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
         <Link href={`/members/${m.id}`} className="group flex items-center gap-3">
           <Avatar name={m.name} src={m.avatarUrl} className="size-10" />
           <span>
-            <span className="block text-[15px] font-medium text-ink group-hover:text-brand-500">{m.name}</span>
+            <span className="flex items-center gap-1.5 text-[15px] font-medium text-ink group-hover:text-brand-500">
+              {m.name}
+              {m.circleAdmin && <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-500">Circle admin</span>}
+              {m.mutedUntil && <span className="rounded bg-danger-soft px-1.5 py-0.5 text-[10px] font-medium text-danger">Muted</span>}
+            </span>
             <span className="block text-xs text-ink-muted">@{m.username}</span>
           </span>
         </Link>
@@ -166,10 +163,13 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
           <span className="font-medium text-brand-700">{selected.size} selected</span>
           <button
             type="button"
-            onClick={() => setRemoving(rows.filter((m) => selected.has(m.id)))}
+            onClick={() => {
+              actions.askRemove(rows.filter((m) => selected.has(m.id)));
+              setSelected(new Set());
+            }}
             className="font-medium text-danger hover:underline"
           >
-            Remove from Inner Circle
+            Remove from circle
           </button>
           <button type="button" onClick={() => setSelected(new Set())} className="ml-auto text-ink-muted hover:text-ink">
             Clear selection
@@ -219,26 +219,7 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
         </div>
       )}
 
-      <ConfirmDialog
-        open={removing !== null}
-        title={removing?.length === 1 ? `Remove ${removing[0]?.name} from the Inner Circle?` : `Remove ${removing?.length ?? 0} members from the Inner Circle?`}
-        description="They lose access to the circle chat and sessions. Their DANG account and membership plan are not changed."
-        confirmLabel="Remove"
-        loading={remove.isPending}
-        onCancel={() => setRemoving(null)}
-        onConfirm={async () => {
-          if (!removing) return;
-          try {
-            for (const m of removing) await remove.mutateAsync(m.id);
-            toast({ tone: "success", title: removing.length === 1 ? `${removing[0]?.name} removed` : `${removing.length} members removed` });
-            setSelected(new Set());
-          } catch {
-            toast({ tone: "error", title: "Couldn’t remove member", description: "Please try again." });
-          } finally {
-            setRemoving(null);
-          }
-        }}
-      />
+      {actions.dialogs}
     </Card>
   );
 }

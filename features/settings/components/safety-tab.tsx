@@ -183,7 +183,7 @@ export function SafetyTab() {
             />
           </div>
         </SettingRow>
-        <SettingRow label="Also alert Ifedayo" hint="For signals marked needs a human">
+        <SettingRow label="Also alert Ifedayo" hint="For signals marked urgent">
           <Switch
             aria-label="Also alert Ifedayo"
             checked={data.alsoAlertOwner}

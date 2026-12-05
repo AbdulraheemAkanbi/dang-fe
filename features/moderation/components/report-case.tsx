@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENT_ADMIN } from "@/config/current-admin";
 import { ArrowLeft, ArrowRight, CircleCheck, Flag, MessageCircle, User } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -177,7 +178,8 @@ export function ReportCaseScreen({ id }: { id: string }) {
             align="end"
             options={[
               { value: "", label: "Unassigned" },
-              ...MODERATORS.map((m, i) => ({
+              // Only super admins can hand a case to someone else.
+              ...MODERATORS.filter((m) => CURRENT_ADMIN.superAdmin || m.id === ME_ID || m.id === r.assigneeId).map((m, i) => ({
                 value: m.id,
                 label: m.id === ME_ID ? `${m.name} (you)` : m.name,
                 description: m.role,

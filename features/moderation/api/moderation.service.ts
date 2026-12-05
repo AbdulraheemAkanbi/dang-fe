@@ -1,6 +1,8 @@
+import { CURRENT_ADMIN } from "@/config/current-admin";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
 import { memberStore } from "@/features/members/data/mock";
+import { recordAudit } from "@/features/settings/data/mock";
 import {
   ACTION_GROUP,
   crisisStore,
@@ -11,7 +13,15 @@ import {
   nextLogId,
   reportStore,
 } from "../data/mock";
+import { anonStore, PROMISE_HOURS, REJECT_REASON_LABEL } from "../data/anonymous";
 import type {
+  AnonFilters,
+  AnonList,
+  AnonPost,
+  AnonRejectReason,
+  AnonReview,
+  AnonScope,
+  AnonStats,
   CrisisActionInput,
   CrisisFilters,
   CrisisList,
@@ -30,6 +40,7 @@ import type {
   ReportKind,
   ReportList,
   ReportReason,
+  ReportRow,
   ReportScope,
 } from "../types";
 
@@ -37,7 +48,7 @@ const delay = (ms = 300): Promise<void> => new Promise((resolve) => setTimeout(r
 const DAY = 86_400_000;
 
 const KINDS: ReportKind[] = ["post", "reply", "message", "profile"];
-const REASONS: ReportReason[] = ["harassment", "spam", "impersonation", "privacy", "misinformation", "off_topic", "other"];
+const REASONS: ReportReason[] = ["threat", "harassment", "spam", "impersonation", "privacy", "misinformation", "off_topic", "other"];
 const PRIORITIES: Priority[] = ["high", "normal", "low"];
 
 function findReport(id: string): Report {
@@ -66,6 +77,41 @@ function inScope(r: Report, scope: ReportScope, now: number): boolean {
   if (scope === "all") return now - new Date(r.raisedAt).getTime() < 7 * DAY;
   if (r.status === "resolved") return false;
   return scope === "unassigned" ? r.assigneeId === null : r.assigneeId === ME_ID;
+}
+
+/** Strikes are upheld warnings and suspensions; reports count every case raised against the member. */
+function withRecord(r: Report): ReportRow {
+  const m = memberStore.find((x) => x.id === r.author.memberId);
+  const theirs = reportStore.filter((x) => x.author.name === r.author.name);
+  const strikes = r.prior.filter((p) => p.kind === "warned" || p.kind === "suspended").length;
+  return {
+    ...r,
+    record: {
+      strikes,
+      reports: theirs.reduce((n, x) => n + x.reporters.length, 0),
+      posts: m?.posts ?? 0,
+      spaces: m?.communities ?? 0,
+    },
+  };
+}
+
+function findAnon(id: string): AnonPost {
+  const p = anonStore.find((x) => x.id === id);
+  if (!p) throw new ApiError(404, "Post not found");
+  return p;
+}
+
+const WAIT_RANGE: Record<AnonFilters["wait"], [number, number]> = { any: [0, Infinity], under1h: [0, 60], "1to3h": [60, 180], over3h: [180, Infinity] };
+
+function inAnonScope(p: AnonPost, scope: AnonScope) {
+  return scope === "flagged" ? p.status === "waiting" && p.flag !== null : p.status === scope;
+}
+
+/** Review order: posts the safety check marked first, then oldest first, so nothing breaks the promise. */
+function reviewQueue(): AnonPost[] {
+  return anonStore
+    .filter((p) => p.status === "waiting")
+    .sort((a, b) => Number(b.flag === "check") - Number(a.flag === "check") || a.submittedAt.localeCompare(b.submittedAt));
 }
 
 function tally<K extends string>(items: Report[], key: (r: Report) => K, keys: readonly K[]) {
@@ -110,6 +156,7 @@ export const moderationService = {
       actionsChange: 7,
       reportsBadge: reportStore.filter((r) => inScope(r, "all", now)).length,
       crisisBadge: crisisStore.length,
+      anonBadge: anonStore.filter((p) => p.status === "waiting").length,
     };
   },
 
@@ -135,7 +182,7 @@ export const moderationService = {
     const totalPages = Math.max(1, Math.ceil(sorted.length / f.pageSize));
     const page = Math.min(f.page, totalPages);
     return {
-      items: sorted.slice((page - 1) * f.pageSize, page * f.pageSize),
+      items: sorted.slice((page - 1) * f.pageSize, page * f.pageSize).map(withRecord),
       page,
       pageSize: f.pageSize,
       totalItems: sorted.length,
@@ -149,6 +196,10 @@ export const moderationService = {
       kindCounts: tally(by("kind"), (r) => r.kind, KINDS),
       reasonCounts: tally(by("reason"), (r) => r.reason, REASONS),
       priorityCounts: tally(by("priority"), (r) => r.priority, PRIORITIES),
+      openByAssignee: reportStore.reduce<Record<string, number>>((acc, r) => {
+        if (r.status !== "resolved" && r.assigneeId) acc[r.assigneeId] = (acc[r.assigneeId] ?? 0) + 1;
+        return acc;
+      }, {}),
       now,
     };
   },
@@ -167,6 +218,8 @@ export const moderationService = {
       r.history.unshift(stamp(`Priority set to ${patch.priority[0]?.toUpperCase()}${patch.priority.slice(1)} by you`));
       r.priority = patch.priority;
     }
+    if (patch.assigneeId && patch.assigneeId !== ME_ID && !CURRENT_ADMIN.superAdmin)
+      throw new ApiError(403, "Only a super admin can assign reports to someone else.");
     if (patch.assigneeId !== undefined && patch.assigneeId !== r.assigneeId) {
       r.assigneeId = patch.assigneeId;
       r.history.unshift(stamp(patch.assigneeId ? `Assigned to ${meName(patch.assigneeId)}` : "Unassigned"));
@@ -176,15 +229,22 @@ export const moderationService = {
   },
 
   async assignToMe(ids: string[]): Promise<number> {
-    if (!isMockMode) return apiRequest<number>("/moderation/reports/assign", { method: "POST", body: { ids } });
+    return moderationService.assignTo(ids, ME_ID);
+  },
+
+  /** Hand open cases to an admin. Only super admins may pick someone other than themselves. */
+  async assignTo(ids: string[], assigneeId: string): Promise<number> {
+    if (!isMockMode) return apiRequest<number>("/moderation/reports/assign", { method: "POST", body: { ids, assigneeId } });
     await delay();
+    if (assigneeId !== ME_ID && !CURRENT_ADMIN.superAdmin) throw new ApiError(403, "Only a super admin can assign reports to someone else.");
+    if (!moderator(assigneeId)) throw new ApiError(404, "That admin doesn’t exist.");
     let n = 0;
     for (const id of ids) {
       const r = findReport(id);
-      if (r.status === "resolved" || r.assigneeId === ME_ID) continue;
-      r.assigneeId = ME_ID;
+      if (r.status === "resolved" || r.assigneeId === assigneeId) continue;
+      r.assigneeId = assigneeId;
       if (r.status === "open") r.status = "in_review";
-      r.history.unshift(stamp("Assigned to you"));
+      r.history.unshift(stamp(assigneeId === ME_ID ? "Assigned to you" : `Assigned to ${moderator(assigneeId)?.short} by you`));
       n += 1;
     }
     return n;
@@ -244,6 +304,150 @@ export const moderationService = {
       n += 1;
     }
     return n;
+  },
+
+  /* ---------------- Anonymous queue ---------------- */
+
+  async anonStats(): Promise<AnonStats> {
+    if (!isMockMode) return apiRequest<AnonStats>("/moderation/anonymous/stats");
+    await delay(200);
+    const now = Date.now();
+    const waiting = anonStore.filter((p) => p.status === "waiting");
+    const week = (p: AnonPost) => p.decidedAt && now - new Date(p.decidedAt).getTime() < 7 * DAY;
+    const oldest = waiting.reduce<number | null>((m, p) => {
+      const mins = Math.round((now - new Date(p.submittedAt).getTime()) / 60_000);
+      return m === null || mins > m ? mins : m;
+    }, null);
+    return {
+      waiting: waiting.length,
+      waitingChange: 2,
+      oldestMinutes: oldest,
+      approvedThisWeek: anonStore.filter((p) => p.status === "approved" && week(p)).length,
+      approvedChange: 11,
+      rejectedThisWeek: anonStore.filter((p) => p.status === "rejected" && week(p)).length,
+      rejectedChange: 1,
+      promiseHours: PROMISE_HOURS,
+    };
+  },
+
+  async listAnon(f: AnonFilters): Promise<AnonList> {
+    if (!isMockMode) return apiRequest<AnonList>("/moderation/anonymous", { query: { ...f } });
+    await delay();
+    const now = Date.now();
+    const q = f.search.trim().toLowerCase();
+    const [lo, hi] = WAIT_RANGE[f.wait];
+    const matches = (p: AnonPost, skipSpace = false) => {
+      const mins = (now - new Date(p.submittedAt).getTime()) / 60_000;
+      return (
+        (!q || [p.id, p.text].some((v) => v.toLowerCase().includes(q))) &&
+        (skipSpace || !f.space || p.space === f.space) &&
+        mins >= lo &&
+        mins < hi &&
+        (f.flag === "all" || (f.flag === "none" ? p.flag === null : p.flag === f.flag))
+      );
+    };
+    const scoped = anonStore.filter((p) => inAnonScope(p, f.scope));
+    const rows = scoped.filter((p) => matches(p)).sort((a, b) => (f.scope === "waiting" || f.scope === "flagged" ? b.submittedAt.localeCompare(a.submittedAt) : (b.decidedAt ?? "").localeCompare(a.decidedAt ?? "")));
+    const spaceCounts: Record<string, number> = { "": 0 };
+    for (const p of scoped.filter((x) => matches(x, true))) {
+      spaceCounts[""] = (spaceCounts[""] ?? 0) + 1;
+      spaceCounts[p.space] = (spaceCounts[p.space] ?? 0) + 1;
+    }
+    const totalPages = Math.max(1, Math.ceil(rows.length / f.pageSize));
+    const page = Math.min(f.page, totalPages);
+    return {
+      items: rows.slice((page - 1) * f.pageSize, page * f.pageSize),
+      page,
+      pageSize: f.pageSize,
+      totalItems: rows.length,
+      totalPages,
+      scopeCounts: {
+        waiting: anonStore.filter((p) => inAnonScope(p, "waiting")).length,
+        approved: anonStore.filter((p) => inAnonScope(p, "approved")).length,
+        rejected: anonStore.filter((p) => inAnonScope(p, "rejected")).length,
+        flagged: anonStore.filter((p) => inAnonScope(p, "flagged")).length,
+      },
+      spaceCounts,
+      now,
+    };
+  },
+
+  async getAnon(id: string): Promise<AnonReview> {
+    if (!isMockMode) return apiRequest<AnonReview>(`/moderation/anonymous/${id}`);
+    await delay(200);
+    const p = findAnon(id);
+    const queue = reviewQueue();
+    const i = queue.findIndex((x) => x.id === id);
+    return {
+      ...p,
+      position: i + 1,
+      waitingTotal: queue.length,
+      previousId: i > 0 ? queue[i - 1]!.id : null,
+      // A decided post's "next" is the first one still waiting.
+      nextId: i >= 0 ? (queue[i + 1]?.id ?? null) : (queue[0]?.id ?? null),
+      now: Date.now(),
+    };
+  },
+
+  /** The next post to review after this one is decided, or null when the queue is clear. */
+  async nextAnon(afterId: string): Promise<string | null> {
+    if (!isMockMode) return apiRequest<string | null>(`/moderation/anonymous/${afterId}/next`);
+    const queue = reviewQueue().filter((p) => p.id !== afterId);
+    return queue[0]?.id ?? null;
+  },
+
+  async approveAnon(ids: string[]): Promise<number> {
+    if (!isMockMode) return apiRequest<number>("/moderation/anonymous/approve", { method: "POST", body: { ids } });
+    await delay(350);
+    let n = 0;
+    for (const id of ids) {
+      const p = findAnon(id);
+      if (p.status !== "waiting") continue;
+      p.status = "approved";
+      p.decidedAt = new Date().toISOString();
+      p.decidedById = ME_ID;
+      log({ action: "approve", subject: p.id, reason: ids.length > 1 ? "Approved in bulk" : "Read and released", outcome: `Live in ${p.space}`, ref: p.id });
+      n += 1;
+    }
+    return n;
+  },
+
+  async rejectAnon(ids: string[], reason: AnonRejectReason, note: string): Promise<number> {
+    if (!isMockMode) return apiRequest<number>("/moderation/anonymous/reject", { method: "POST", body: { ids, reason, note } });
+    await delay(350);
+    let n = 0;
+    for (const id of ids) {
+      const p = findAnon(id);
+      if (p.status !== "waiting") continue;
+      p.status = "rejected";
+      p.decidedAt = new Date().toISOString();
+      p.decidedById = ME_ID;
+      p.rejectReason = reason;
+      p.rejectNote = note || undefined;
+      log({ action: "reject", subject: p.id, reason: REJECT_REASON_LABEL[reason], outcome: "Not published, she was told why", ref: p.id, note: note || undefined });
+      n += 1;
+    }
+    return n;
+  },
+
+  /** Sends the Settings › Safety support lines privately. Does not approve or reject. */
+  async sendAnonResources(id: string): Promise<LogEntry> {
+    if (!isMockMode) return apiRequest<LogEntry>(`/moderation/anonymous/${id}/resources`, { method: "POST" });
+    await delay(300);
+    const p = findAnon(id);
+    p.resourcesSentAt = new Date().toISOString();
+    return log({ action: "resources", subject: p.id, reason: "From the anonymous queue", outcome: "Sent privately", ref: p.id });
+  },
+
+  async unmaskAnon(id: string, why: string, message: string): Promise<LogEntry> {
+    if (!isMockMode) return apiRequest<LogEntry>(`/moderation/anonymous/${id}/unmask`, { method: "POST", body: { why, message } });
+    await delay(400);
+    const p = findAnon(id);
+    if (p.unmasked) throw new ApiError(409, "Already unmasked.");
+    if (message.trim().length < 10) throw new ApiError(422, "Write what made you decide.");
+    p.unmasked = true;
+    recordAudit({ area: "settings", icon: "unmask", title: "Unmasked an anonymous post", change: `${p.space} · ${p.id} · ${why.toLowerCase()}`, danger: true, detail: message });
+    return log({ action: "unmask", subject: p.id, reason: `${why}, Ifedayo notified`, outcome: "Permanent, logged", ref: p.id, note: message });
   },
 
   /* ---------------- Crisis ---------------- */
@@ -308,6 +512,8 @@ export const moderationService = {
         entry = log({ action: "unmask", subject: s.id, reason: `${input.why}, Ifedayo notified`, outcome: "Permanent, logged", ref: s.id, note: input.message });
         s.unmasked = true;
         s.history.unshift(stamp("Unmasked by you", input.why));
+        // Unmasks also land in the Settings audit log, under Safety, marked sensitive.
+        recordAudit({ area: "settings", icon: "unmask", title: "Unmasked an anonymous post", change: `${s.space} · case ${s.id} · ${input.why.toLowerCase()}`, danger: true, detail: input.message || undefined });
         break;
     }
     return { signal: { ...s }, entry };

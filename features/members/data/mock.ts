@@ -26,6 +26,45 @@ const PEOPLE = [
   ["Kemi Adebayo", "kemiade"],
 ] as const;
 
+/** Members who appear in moderation reports, so "Open her profile" lands on a real member. */
+const REPORTED: ReadonlyArray<readonly [string, string]> = [
+  ["Chidinma Okafor", "chidinma.o"],
+  ["Temi Adeyemi", "temi.a"],
+  ["Zainab Bello", "zainab.b"],
+  ["Funke Alabi", "funke.a"],
+  ["Nkechi Eze", "nkechi.e"],
+  ["Simi Balogun", "simi.b"],
+  ["Aisha Aminu", "aisha.a"],
+  ["Kemi Adeoye", "kemi.adeoye"],
+  ["Bisi Ola", "bisi.ola"],
+  ["Halima Sule", "halima.s"],
+  ["Ngozi Uche", "ngozi.u"],
+  ["Amara J. Official", "amara.co"],
+  ["Bimpe Ojo", "bimpe.o"],
+  ["Lola Hassan", "lola.h"],
+  ["Tobi Ayo", "tobi.ayo"],
+  ["Dami Kola", "dami.k"],
+  ["Rita Okon", "rita.o"],
+  ["Seun Ige", "seun.i"],
+  ["Joy Mba", "joy.mba"],
+  // Repliers on "Morning reflection: on rest".
+  ["Kemi Adeyemi", "kemi.adeyemi"],
+  ["Angela Obi", "angela.obi"],
+  // Inner Circle designs. Positions matter: 33 = Boss, 37/40 = Leader, 41/43 = Boss (PLAN_CYCLE).
+  ["Amina Giwa", "amina.g"],
+  ["Fereedah Bello", "fereedah"],
+  ["Vivian Ademola", "vivian"],
+  ["Chioma Ometu", "chioma.o"],
+  ["Ifedayo Agoro", "ifedayo"],
+  ["Daniella Okafor", "daniella"],
+  ["Ifeoma Nwosu", "ifeoma.n"],
+  ["Tara Durotoye", "tara"],
+  ["Bisi Adewale", "bisi"],
+  ["Ronke Bamidele", "ronke.b"],
+  ["Kemi Adetola", "kemi.adetola"],
+];
+const NAMED = [...PEOPLE, ...REPORTED];
+
 const AVATARS = [
   "/images/signin-image-12.jpg",
   "/images/signin-image-6.png",
@@ -53,13 +92,13 @@ function codes(seed: number): string[] {
 }
 
 export const memberStore: Member[] = Array.from({ length: 64 }, (_, i) => {
-  const [name, handle] = PEOPLE[i % PEOPLE.length] ?? PEOPLE[0];
+  const [name, handle] = NAMED[i] ?? PEOPLE[i % PEOPLE.length] ?? PEOPLE[0];
   const first = name.split(" ")[0]!.toLowerCase();
   return {
     id: `m${i + 1}`,
     memberId: `MEM-${String(1847 + ((i * 13) % 160)).padStart(6, "0")}`,
     name,
-    username: i < PEOPLE.length ? handle : `${handle}${i}`,
+    username: i < NAMED.length ? handle : `${handle}${i}`,
     email: `${first}.${i}@example.com`,
     phone: `+234 80${(3 + (i % 6)).toString()} 55${i % 10} ${String(1000 + i * 7).slice(-4)}`,
     avatarUrl: AVATARS[i % AVATARS.length],

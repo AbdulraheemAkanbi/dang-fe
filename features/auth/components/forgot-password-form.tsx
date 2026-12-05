@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { errorMessage } from "@/services";
 import { FormField } from "@/components/ui/form-field";
 import { useRequestPasswordReset } from "../hooks/use-auth";
 import { forgotPasswordSchema, type ForgotPasswordValues } from "../schemas/auth.schema";
@@ -34,12 +35,12 @@ export function ForgotPasswordForm() {
         setResetEmail(email);
         router.push("/verify-email");
       },
-      onError: (e) => setServerError(e.message || "Something went wrong. Please try again."),
+      onError: (e) => setServerError(errorMessage(e)),
     });
   });
 
   return (
-    <AuthCard title="Forgot Password" description="No worries, we'll send you reset instructions">
+    <AuthCard title="Forgot Password" description="No worries, we'll email you a link to reset it">
       <form onSubmit={submit} noValidate className="space-y-5">
         <FormField label="Email Address" error={errors.email?.message}>
           {(control) => <EmailInput autoFocus {...control} {...register("email")} />}

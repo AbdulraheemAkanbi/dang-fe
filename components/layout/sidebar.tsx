@@ -68,6 +68,7 @@ function NavLink({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
 
 export function SidebarContent({ collapsed }: { collapsed: boolean }) {
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const openProfile = useUiStore((s) => s.openProfile);
 
   return (
     <div className="flex h-full flex-col">
@@ -107,8 +108,9 @@ export function SidebarContent({ collapsed }: { collapsed: boolean }) {
       </nav>
 
       <div className="px-3 pb-6">
-        <Link
-          href="/login"
+        <button
+          type="button"
+          onClick={() => openProfile('logout')}
           title={collapsed ? 'Logout' : undefined}
           className={cn(
             'flex h-10 w-full items-center gap-3 rounded-lg px-3 text-[15px] text-white/95 hover:bg-white/10',
@@ -117,7 +119,7 @@ export function SidebarContent({ collapsed }: { collapsed: boolean }) {
         >
           <LogOut className="size-[18px]" aria-hidden />
           {!collapsed && 'Logout'}
-        </Link>
+        </button>
       </div>
     </div>
   );

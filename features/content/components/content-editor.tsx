@@ -29,7 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { zonedTimeToIso } from "@/lib/timezone";
 import { useToastStore } from "@/stores/toast-store";
-import { ACCESS_LABEL, AUDIENCE, TIMEZONE_OPTIONS, TYPE_LABEL } from "../data/mock";
+import { ACCESS_LABEL, ACCESS_ORDER, AUDIENCE, GROUPS, SERIES, TIMEZONE_OPTIONS, TYPE_LABEL } from "../data/mock";
 import { useContentItem, useSaveContent } from "../hooks/use-content";
 import type { ContentAccess, ContentInput, ContentItem, ContentType, TimeZoneMode } from "../types";
 import { AudioField } from "./audio-field";
@@ -54,7 +54,9 @@ const schema = z.object({
   date: z.string(),
   time: z.string(),
   timezone: z.enum(["local", "wat", "lagos", "london"]),
-  access: z.enum(["everyone", "baby", "boss", "leader"]),
+  access: z.enum(["everyone", "boss", "leader", "inner"]),
+  group: z.string(),
+  series: z.string(),
   pinned: z.boolean(),
   push: z.boolean(),
   newBadge: z.boolean(),
@@ -99,6 +101,8 @@ function defaults(item: ContentItem | undefined): Values {
     time: when ? hm(when) : "06:00",
     timezone: item?.timezone ?? "local",
     access: item?.access ?? "everyone",
+    group: item?.group ?? "Business",
+    series: item?.series ?? "",
     pinned: item?.pinned ?? true,
     push: item?.push ?? true,
     newBadge: item?.newBadge ?? true,
@@ -116,6 +120,8 @@ function toInput(v: Values): ContentInput {
     audio: v.type === "audio" ? v.audio : undefined,
     durationLabel: autoDuration(v),
     access: v.access,
+    group: v.group,
+    series: v.series || undefined,
     timezone: v.timezone,
     pinned: v.pinned,
     push: v.push,
@@ -536,7 +542,7 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
                 value={v.access}
                 onChange={(a: ContentAccess) => setValue("access", a, { shouldDirty: true })}
                 className="h-12"
-                options={(Object.keys(ACCESS_LABEL) as ContentAccess[]).map((a) => ({
+                options={ACCESS_ORDER.map((a) => ({
                   value: a,
                   label: ACCESS_LABEL[a],
                   description: `${a === "everyone" ? "All " : ""}${AUDIENCE[a].toLocaleString("en-NG")} members`,
@@ -547,6 +553,27 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
               <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
               Founder content is never shareable outside the app and does not appear in search.
             </p>
+          </Section>
+
+          <Section title="Group and series">
+            <Field label="Group">
+              <OptionPicker
+                label="Group"
+                value={v.group}
+                onChange={(g: string) => setValue("group", g, { shouldDirty: true })}
+                className="h-12"
+                options={GROUPS.map((g) => ({ value: g, label: g }))}
+              />
+            </Field>
+            <Field label="Series" hint="Optional. Pieces in a series are grouped together on Dang Hub.">
+              <OptionPicker
+                label="Series"
+                value={v.series}
+                onChange={(x: string) => setValue("series", x, { shouldDirty: true })}
+                className="h-12"
+                options={[{ value: "", label: "Not in a series" }, ...SERIES.map((x, i) => ({ value: x, label: x, divider: i === 0 }))]}
+              />
+            </Field>
           </Section>
 
           <Section title="On the home screen">
@@ -579,6 +606,7 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
             {[
               ["Type", `${TYPE_LABEL[v.type]}${duration ? ` • ${duration}` : ""}`],
               ["Access", ACCESS_LABEL[v.access]],
+              ["Group", v.series ? `${v.group} • ${v.series}` : v.group],
               ["Push", v.push ? (v.when === "now" ? "Sent at the same moment" : "Sent at the scheduled time") : "No push"],
               ["Pinned", v.pinned ? "Top of Dang Hub" : "Not pinned"],
             ].map(([k, val]) => (

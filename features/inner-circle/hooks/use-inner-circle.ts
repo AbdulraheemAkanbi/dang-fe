@@ -7,6 +7,8 @@ import {
 import { create } from "zustand";
 import { innerCircleService } from "../api/inner-circle.service";
 import type {
+  ChatMessage,
+  CircleSettings,
   IcMemberFilters,
   MeetingInput,
   MeetingStatus,
@@ -22,6 +24,9 @@ export const icKeys = {
   schedules: () => [...icKeys.all, "schedules"] as const,
   meetings: (status: string) => [...icKeys.all, "meetings", status] as const,
   members: (f: IcMemberFilters) => [...icKeys.all, "members", f] as const,
+  settings: () => [...icKeys.all, "settings"] as const,
+  rules: () => [...icKeys.all, "rules"] as const,
+  strikes: (id: string) => [...icKeys.all, "strikes", id] as const,
 };
 
 /** Header controls (date range, Create Meeting drawer) shared across tabs. */
@@ -29,12 +34,24 @@ export const useInnerCircleUi = create<{
   range: RangePreset;
   setRange: (range: RangePreset) => void;
   meetingOpen: boolean;
-  setMeetingOpen: (open: boolean) => void;
+  /** Set when the drawer edits an existing meeting. */
+  editingMeetingId: string | null;
+  setMeetingOpen: (open: boolean, editingMeetingId?: string | null) => void;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  /** Member whose strikes drawer is open. */
+  strikesFor: string | null;
+  setStrikesFor: (id: string | null) => void;
 }>((set) => ({
   range: "30d",
   setRange: (range) => set({ range }),
   meetingOpen: false,
-  setMeetingOpen: (meetingOpen) => set({ meetingOpen }),
+  editingMeetingId: null,
+  setMeetingOpen: (meetingOpen, editingMeetingId = null) => set({ meetingOpen, editingMeetingId: meetingOpen ? editingMeetingId : null }),
+  settingsOpen: false,
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  strikesFor: null,
+  setStrikesFor: (strikesFor) => set({ strikesFor }),
 }));
 
 export const useIcOverview = (range: RangePreset) =>
@@ -95,3 +112,24 @@ export const useToggleMeetingLike = () => useIcMutation((id: string) => innerCir
 
 export const useRemoveIcMember = () =>
   useIcMutation((id: string) => innerCircleService.removeMember(id));
+
+export const useCircleSettings = () => useQuery({ queryKey: icKeys.settings(), queryFn: () => innerCircleService.getSettings() });
+export const useCircleRules = () => useQuery({ queryKey: icKeys.rules(), queryFn: () => innerCircleService.rules() });
+export const useMemberStrikes = (id: string | null) =>
+  useQuery({ queryKey: icKeys.strikes(id ?? ""), queryFn: () => innerCircleService.memberStrikes(id ?? ""), enabled: id !== null });
+
+export const useUpdateCircleSettings = () => useIcMutation((patch: Partial<CircleSettings>) => innerCircleService.updateSettings(patch));
+export const usePinMessage = () => useIcMutation((v: { id: string; pinned: boolean }) => innerCircleService.pinMessage(v.id, v.pinned));
+export const useStarMessage = () => useIcMutation((v: { id: string; starred: boolean }) => innerCircleService.starMessage(v.id, v.starred));
+export const useDeleteMessage = () => useIcMutation((id: string) => innerCircleService.deleteMessage(id));
+export const useRestoreMessage = () => useIcMutation((v: { message: ChatMessage; index: number }) => innerCircleService.restoreMessage(v));
+export const useSetCircleAdmin = () => useIcMutation((v: { id: string; admin: boolean }) => innerCircleService.setCircleAdmin(v.id, v.admin));
+export const useMuteMember = () => useIcMutation((id: string) => innerCircleService.mute(id));
+export const useUnmuteMember = () => useIcMutation((id: string) => innerCircleService.unmute(id));
+export const useSuspendInCircle = () => useIcMutation((v: { id: string; suspended: boolean }) => innerCircleService.setSuspended(v.id, v.suspended));
+export const useRestoreIcMember = () => useIcMutation((id: string) => innerCircleService.restoreMember(id));
+export const useClearStrikes = () => useIcMutation((v: { id: string; message?: string }) => innerCircleService.clearStrikes(v.id, v.message));
+export const useUpdateMeeting = () => useIcMutation((v: { id: string; input: MeetingInput }) => innerCircleService.updateMeeting(v.id, v.input));
+export const useEndSession = () => useIcMutation((id: string) => innerCircleService.endSession(id));
+export const useMeetingById = (id: string | null) =>
+  useQuery({ queryKey: [...icKeys.all, "meeting", id ?? ""], queryFn: () => innerCircleService.getMeeting(id ?? ""), enabled: id !== null });

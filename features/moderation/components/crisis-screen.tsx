@@ -102,7 +102,7 @@ export function CrisisScreen() {
             label="Status"
             value={status}
             onChange={setStatus}
-            trigger={status === "all" ? "Status" : CRISIS_STATUS[status].label}
+            trigger={status === "all" ? "Status" : status === "needs_human" ? "Urgent only" : CRISIS_STATUS[status].label}
             className="w-auto min-w-[110px]"
             menuClassName="w-[240px]"
             align="end"
@@ -110,7 +110,7 @@ export function CrisisScreen() {
               { value: "all", label: "Everything", count: data?.counts.all },
               ...(["needs_human", "checked_in", "closed"] as const).map((k, i) => ({
                 value: k,
-                label: CRISIS_STATUS[k].label,
+                label: k === "needs_human" ? "Urgent only" : CRISIS_STATUS[k].label,
                 count: data?.counts[k],
                 divider: i === 0,
                 icon: <span aria-hidden className={cn("size-2.5 rounded-full", CRISIS_STATUS[k].dot)} />,

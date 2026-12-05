@@ -6,19 +6,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { errorMessage } from "@/services";
 import { FormField } from "@/components/ui/form-field";
 import { useResetPassword } from "../hooks/use-auth";
 import { resetPasswordSchema, type ResetPasswordValues } from "../schemas/auth.schema";
-import { useAuthFlowStore } from "../stores/auth-flow-store";
 import { authButton, PasswordInput } from "./auth-fields";
 import { AuthCard, AuthError } from "./auth-shell";
 import { ReturnToLogin } from "./return-to-login";
 
-export function ResetPasswordForm() {
+/** Opened from the emailed link: `/reset-password?token=…`. */
+export function ResetPasswordForm({ token }: { token?: string }) {
   const router = useRouter();
   const reset = useResetPassword();
-  const resetToken = useAuthFlowStore((s) => s.resetToken);
-  const clear = useAuthFlowStore((s) => s.clear);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
     register,
@@ -31,17 +30,27 @@ export function ResetPasswordForm() {
 
   const submit = handleSubmit(({ password }) => {
     setServerError(null);
+    if (!token) return;
     reset.mutate(
-      { resetToken: resetToken ?? "", password },
+      { token, newPassword: password },
       {
-        onSuccess: () => {
-          clear();
-          router.replace("/reset-success");
-        },
-        onError: (e) => setServerError(e.message || "Couldn't reset your password. Please try again."),
+        onSuccess: () => router.replace("/reset-success"),
+        onError: (e) => setServerError(errorMessage(e, "Couldn’t reset your password. Please try again.")),
       }
     );
   });
+
+  if (!token)
+    return (
+      <AuthCard title="This link doesn’t work" description="Reset links work once and expire. Ask for a new one and use the newest email.">
+        <div className="space-y-5">
+          <Link href="/forgot-password" className={authButton()}>
+            Send a new link
+          </Link>
+          <ReturnToLogin />
+        </div>
+      </AuthCard>
+    );
 
   return (
     <AuthCard

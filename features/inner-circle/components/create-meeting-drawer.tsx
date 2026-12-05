@@ -16,8 +16,8 @@ import { cn } from "@/lib/cn";
 import { zonedTimeToIso } from "@/lib/timezone";
 import { useToastStore } from "@/stores/toast-store";
 import { MEETING_CATEGORIES } from "../data/mock";
-import { useCreateMeeting } from "../hooks/use-inner-circle";
-import type { MeetingFormat } from "../types";
+import { useCreateMeeting, useMeetingById, useUpdateMeeting } from "../hooks/use-inner-circle";
+import type { Meeting, MeetingFormat } from "../types";
 
 const TZ = "Africa/Lagos";
 const FORMATS: { value: MeetingFormat; label: string }[] = [
@@ -26,7 +26,7 @@ const FORMATS: { value: MeetingFormat; label: string }[] = [
   { value: "in_person", label: "In person" },
 ];
 
-const schema = z
+const makeSchema = (editing: boolean) => z
   .object({
     title: z.string().trim().min(3, "Add a title (at least 3 characters)").max(80, "Keep the title under 80 characters"),
     category: z.string().min(1, "Choose a category"),
@@ -43,10 +43,11 @@ const schema = z
   })
   .refine((v) => !v.start || !v.end || v.end > v.start, { path: ["end"], message: "End must be after the start" })
   .refine(
-    (v) => !v.date || !v.start || new Date(zonedTimeToIso(v.date, v.start, TZ)).getTime() > Date.now(),
-    { path: ["date"], message: "Pick a time in the future" }
+    // A live session being edited only needs to end in the future.
+    (v) => !v.date || !v[editing ? "end" : "start"] || new Date(zonedTimeToIso(v.date, v[editing ? "end" : "start"], TZ)).getTime() > Date.now(),
+    { path: ["date"], message: editing ? "It has to end in the future" : "Pick a time in the future" }
   );
-type Values = z.infer<typeof schema>;
+type Values = z.infer<ReturnType<typeof makeSchema>>;
 
 const STEPS: { title: string; fields: FieldPath<Values>[] }[] = [
   { title: "Meeting Details", fields: ["title", "category", "description", "format", "publish"] },
@@ -78,21 +79,43 @@ function native({ invalid, ...rest }: FieldControlProps) {
 
 const stripHtml = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
-export function CreateMeetingDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+const lagosDate = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ });
+const lagosTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });
+
+const fromMeeting = (m: Meeting): Values => ({
+  title: m.title,
+  category: m.category,
+  description: m.description,
+  format: m.format,
+  notifyOn: m.notify,
+  reminder: m.notify,
+  recordOn: m.record,
+  record: m.record,
+  publish: m.published ? "published" : "draft",
+  date: lagosDate(m.startsAt),
+  start: lagosTime(m.startsAt),
+  end: lagosTime(m.endsAt),
+});
+
+/** Creates a meeting, or edits one when `meetingId` is set ("Edit Meeting"). */
+export function CreateMeetingDrawer({ open, onClose, meetingId = null }: { open: boolean; onClose: () => void; meetingId?: string | null }) {
+  const { data: meeting } = useMeetingById(open ? meetingId : null);
   return (
-    <Dialog open={open} onClose={onClose} label="Create meeting" placement="right" className="max-w-[640px]">
-      {open && <Body onClose={onClose} />}
+    <Dialog open={open} onClose={onClose} label={meetingId ? "Edit meeting" : "Create meeting"} placement="right" className="max-w-[640px]">
+      {open && (!meetingId || meeting) && <Body key={meetingId ?? "new"} meeting={meetingId ? meeting : undefined} onClose={onClose} />}
     </Dialog>
   );
 }
 
-function Body({ onClose }: { onClose: () => void }) {
+function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) {
   const [step, setStep] = useState(0);
   const create = useCreateMeeting();
+  const update = useUpdateMeeting();
   const toast = useToastStore((s) => s.push);
+  const editing = Boolean(meeting);
   const { register, control, trigger, handleSubmit, setValue, formState: { errors } } = useForm<Values>({
-    resolver: zodResolver(schema),
-    defaultValues: DEFAULTS,
+    resolver: zodResolver(makeSchema(editing)),
+    defaultValues: meeting ? fromMeeting(meeting) : DEFAULTS,
     mode: "onTouched",
   });
   const v = useWatch({ control });
@@ -104,34 +127,44 @@ function Body({ onClose }: { onClose: () => void }) {
   };
 
   const submit = handleSubmit(
-    (values) =>
-      create.mutate(
-        {
-          title: values.title.trim(),
-          category: values.category,
-          description: values.description,
-          format: values.format as MeetingFormat,
-          startsAt: zonedTimeToIso(values.date, values.start, TZ),
-          endsAt: zonedTimeToIso(values.date, values.end, TZ),
-          notify: values.notifyOn && values.reminder,
-          record: values.recordOn && values.record,
-          published: values.publish === "published",
+    (values) => {
+      const input = {
+        title: values.title.trim(),
+        category: values.category,
+        description: values.description,
+        format: values.format as MeetingFormat,
+        startsAt: zonedTimeToIso(values.date, values.start, TZ),
+        endsAt: zonedTimeToIso(values.date, values.end, TZ),
+        notify: values.notifyOn && values.reminder,
+        record: values.recordOn && values.record,
+        published: values.publish === "published",
+      };
+      if (meeting)
+        return update.mutate(
+          { id: meeting.id, input },
+          {
+            onSuccess: () => {
+              toast({ tone: "success", title: "Meeting updated", description: values.notifyOn ? "Members who set a reminder are told about the change." : undefined });
+              onClose();
+            },
+            onError: () => toast({ tone: "error", title: "Couldn’t save the meeting", description: "Please try again." }),
+          }
+        );
+      create.mutate(input, {
+        onSuccess: () => {
+          toast({
+            tone: "success",
+            title: values.publish === "published" ? "Meeting scheduled" : "Meeting saved as draft",
+            description:
+              values.publish === "published" && values.notifyOn && values.reminder
+                ? "Inner Circle members will get a reminder before it starts."
+                : undefined,
+          });
+          onClose();
         },
-        {
-          onSuccess: () => {
-            toast({
-              tone: "success",
-              title: values.publish === "published" ? "Meeting scheduled" : "Meeting saved as draft",
-              description:
-                values.publish === "published" && values.notifyOn && values.reminder
-                  ? "Inner Circle members will get a reminder before it starts."
-                  : undefined,
-            });
-            onClose();
-          },
-          onError: () => toast({ tone: "error", title: "Couldn’t create the meeting", description: "Please try again." }),
-        }
-      ),
+        onError: () => toast({ tone: "error", title: "Couldn’t create the meeting", description: "Please try again." }),
+      });
+    },
     // Jump back to the first step with a problem.
     (errs) => {
       const bad = STEPS.findIndex((s) => s.fields.some((f) => f in errs));
@@ -148,7 +181,7 @@ function Body({ onClose }: { onClose: () => void }) {
               <ArrowLeft className="size-5" aria-hidden />
             </button>
           )}
-          <h2 className="font-heading text-xl font-medium">Create Meeting</h2>
+          <h2 className="font-heading text-xl font-medium">{editing ? "Edit Meeting" : "Create Meeting"}</h2>
         </div>
         <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 hover:bg-black/5">
           <X className="size-5" aria-hidden />
@@ -264,8 +297,8 @@ function Body({ onClose }: { onClose: () => void }) {
             <span key={s.title} className={cn("h-2 rounded-full transition-all", i === step ? "w-7 bg-ink" : "w-2 bg-ink-subtle/50")} />
           ))}
         </div>
-        <Button type="submit" variant="dark" size="lg" loading={create.isPending}>
-          {last ? "Create meeting" : "Continue"}
+        <Button type="submit" variant="dark" size="lg" loading={create.isPending || update.isPending}>
+          {last ? (editing ? "Save changes" : "Create meeting") : "Continue"}
         </Button>
       </div>
     </form>

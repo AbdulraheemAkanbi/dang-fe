@@ -24,10 +24,13 @@ export interface AdminUser {
   /** ISO, or null for "Now". */
   lastActiveAt: string | null;
   addedById: string | null;
+  /** ISO date they became an admin. */
+  joinedAt: string;
 }
 
 export interface Invite {
   id: string;
+  name: string;
   email: string;
   role: Exclude<AdminRole, "owner">;
   invitedAt: string;
@@ -89,11 +92,29 @@ export interface DataOverview {
 
 export type AuditArea = "settings" | "admins" | "directory" | "exports" | "deletions";
 
-export type AuditIcon = "export" | "settings" | "admin" | "delete" | "role" | "colour" | "merge" | "verify" | "directory";
+export type AuditIcon =
+  | "export"
+  | "settings"
+  | "admin"
+  | "delete"
+  | "role"
+  | "colour"
+  | "merge"
+  | "verify"
+  | "directory"
+  | "unmask"
+  | "crisis"
+  | "phone"
+  | "edit"
+  | "remove_admin";
+
+/** The Settings tab an entry belongs to, shown as "Area" on an admin's own log. */
+export type AuditSection = "general" | "safety" | "admins" | "data" | "directory";
 
 export interface AuditEntry {
   id: string;
   area: AuditArea;
+  section: AuditSection;
   icon: AuditIcon;
   title: string;
   /** "Low to Medium", "CSV · 2,102 members". */
@@ -111,6 +132,36 @@ export interface AuditFilters {
   range: "today" | "7d" | "30d" | "all";
   page: number;
   pageSize: number;
+}
+
+export interface AdminAuditFilters {
+  search: string;
+  section: AuditSection | "all";
+  range: AuditFilters["range"];
+  page: number;
+  pageSize: number;
+}
+
+export interface AdminAuditPerson {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  role: AdminRole;
+  joinedAt: string;
+  lastActiveAt: string | null;
+}
+
+export interface AdminAudit {
+  admin: AdminAuditPerson;
+  stats: { total: number; last30: number; sensitive: number; unmasks: number };
+  items: AuditEntry[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  sectionCounts: Record<AuditSection | "all", number>;
+  now: number;
 }
 
 export interface AuditList {

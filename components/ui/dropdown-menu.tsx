@@ -21,6 +21,8 @@ export interface DropdownMenuItem {
   disabled?: boolean;
   /** Draw a separator above this item. */
   divider?: boolean;
+  /** Small uppercase heading above this item, e.g. "Moderation". */
+  section?: string;
   onSelect: () => void;
 }
 
@@ -68,7 +70,7 @@ export function DropdownMenu({
     if (!rect) return;
     const left = align === "end" ? rect.right - width : rect.left;
     // Open upwards when there isn't room below (e.g. toolbars at the bottom of the screen).
-    const estimated = items.length * ITEM_HEIGHT + 16;
+    const estimated = items.length * ITEM_HEIGHT + items.filter((i) => i.section).length * 26 + 16;
     const flip = rect.bottom + 6 + estimated > window.innerHeight && rect.top > estimated;
     setPosition({
       ...(flip ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
@@ -155,6 +157,11 @@ export function DropdownMenu({
               <Fragment key={item.id}>
               {item.divider && (
                 <div role="separator" className={cn("my-1 h-px", theme === "dark" ? "bg-white/10" : "bg-line")} />
+              )}
+              {item.section && (
+                <p role="presentation" className={cn("px-3 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wider", theme === "dark" ? "text-white/50" : "text-ink-subtle")}>
+                  {item.section}
+                </p>
               )}
               <button
                 type="button"

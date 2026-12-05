@@ -1,13 +1,13 @@
 "use client";
 
-import { Award, Building2, Combine, Download, Eye, Lock, Palette, SlidersHorizontal, Trash2, User, X, type LucideIcon } from "lucide-react";
+import { ChevronRight, Download, Lock } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
-import { Dialog } from "@/components/ui/dialog";
 import { OptionPicker } from "@/components/ui/option-picker";
 import { SearchInput } from "@/components/ui/search-input";
 import { TableFooter } from "@/components/ui/table-footer";
@@ -17,44 +17,11 @@ import { useToastStore } from "@/stores/toast-store";
 import { settingsService } from "../api/settings.service";
 import { adminStore, ME_ID, person, ROLE_LABEL } from "../data/mock";
 import { useAudit } from "../hooks/use-settings";
-import type { AuditArea, AuditEntry, AuditFilters, AuditIcon } from "../types";
+import type { AuditEntry, AuditFilters } from "../types";
+import { AREA_ICON, AREA_LABEL, AuditEntryDrawer, AuditTile, auditCsv, downloadCsv } from "./audit-shared";
 import { auditWhen } from "./shared";
 
-const ICON: Record<AuditIcon, LucideIcon> = {
-  export: Download,
-  settings: SlidersHorizontal,
-  admin: User,
-  delete: Trash2,
-  role: Award,
-  colour: Palette,
-  merge: Combine,
-  verify: Award,
-  directory: Building2,
-};
-const AREA_LABEL: Record<AuditArea, string> = { settings: "Settings changes", admins: "Admin users", directory: "Directory", exports: "Exports", deletions: "Deletions" };
-const AREA_ICON: Record<AuditArea, LucideIcon> = { settings: SlidersHorizontal, admins: User, directory: Building2, exports: Download, deletions: Trash2 };
 const RANGE_LABEL: Record<AuditFilters["range"], string> = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days", all: "Everything" };
-
-function Tile({ e }: { e: AuditEntry }) {
-  const Icon = ICON[e.icon];
-  return (
-    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", e.danger ? "bg-danger-soft text-danger" : e.icon === "export" ? "bg-brand-50 text-brand-500" : "bg-surface-page text-ink-muted")}>
-      <Icon className="size-4" aria-hidden />
-    </span>
-  );
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-const toCsv = (rows: AuditEntry[]) =>
-  ["Entry,When,Area,What changed,From and to,Who", ...rows.map((e) => [e.id, e.at, AREA_LABEL[e.area], e.title, e.change, person(e.whoId)?.name ?? ""].map(cell).join(","))].join("\n");
 
 export function AuditTab() {
   const toast = useToastStore((s) => s.push);
@@ -75,7 +42,7 @@ export function AuditTab() {
       header: "What changed",
       cell: (e) => (
         <button type="button" onClick={() => setOpen(e)} className="flex items-center gap-3 text-left">
-          <Tile e={e} />
+          <AuditTile e={e} />
           <span className={cn("font-medium hover:underline", e.danger ? "text-danger" : "text-ink")}>{e.title}</span>
         </button>
       ),
@@ -87,9 +54,13 @@ export function AuditTab() {
       cell: (e) => {
         const p = person(e.whoId);
         return p ? (
-          <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium text-ink">
+          <Link
+            href={`/settings/audit/${p.id}`}
+            title={`Everything ${p.short === "You" ? "you have" : `${p.short} has`} changed`}
+            className="inline-flex items-center gap-2 whitespace-nowrap font-medium text-brand-500 hover:underline"
+          >
             <Avatar name={p.name} src={p.avatarUrl} className="size-7" /> {p.short}
-          </span>
+          </Link>
         ) : (
           <span className="text-ink-subtle">Removed admin</span>
         );
@@ -97,14 +68,22 @@ export function AuditTab() {
     },
     { id: "when", header: "When", cell: (e) => <span className="whitespace-nowrap">{auditWhen(e.at, now)}</span> },
     {
-      id: "open",
-      header: <span className="sr-only">Open</span>,
-      className: "w-12",
-      cell: (e) => (
-        <button type="button" onClick={() => setOpen(e)} aria-label={`Open ${e.title}`} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
-          <Eye className="size-4" aria-hidden />
-        </button>
-      ),
+      id: "all",
+      header: <span className="sr-only">Everything by this admin</span>,
+      className: "w-24",
+      cell: (e) => {
+        const p = person(e.whoId);
+        if (!p) return null;
+        return (
+          <Link
+            href={`/settings/audit/${p.id}`}
+            aria-label={`See everything ${p.short === "You" ? "you have" : `${p.name} has`} changed`}
+            className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-brand-500 hover:underline"
+          >
+            See all <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        );
+      },
     },
   ];
 
@@ -122,7 +101,7 @@ export function AuditTab() {
             setExporting(true);
             try {
               const rows = await settingsService.allAudit({ ...f, search: debounced });
-              download(`audit-log-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows));
+              downloadCsv(`audit-log-${new Date().toISOString().slice(0, 10)}.csv`, auditCsv(rows));
               toast({ tone: "success", icon: Download, title: "Log exported", description: `${rows.length} entries` });
             } finally {
               setExporting(false);
@@ -203,49 +182,7 @@ export function AuditTab() {
         )}
       </Card>
 
-      <Dialog open={open !== null} onClose={() => setOpen(null)} label="Audit entry" placement="right" className="max-w-[480px]">
-        <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="text-lg font-medium">Audit entry</h2>
-          <button type="button" onClick={() => setOpen(null)} aria-label="Close" className="rounded-md p-1 hover:bg-black/5">
-            <X className="size-5" aria-hidden />
-          </button>
-        </div>
-        {open && (
-          <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-            <div className="flex items-center gap-3">
-              <Tile e={open} />
-              <div>
-                <p className={cn("text-lg font-medium", open.danger ? "text-danger" : "text-ink")}>{open.title}</p>
-                <p className="text-xs text-ink-subtle">
-                  {auditWhen(open.at, now)} · {open.id}
-                </p>
-              </div>
-            </div>
-            <p className={cn("flex items-center gap-2 rounded-lg px-3.5 py-2.5 text-xs", open.danger ? "bg-danger-soft text-danger" : "bg-surface-page text-ink-muted")}>
-              <Lock className="size-3.5 shrink-0" aria-hidden /> This record cannot be edited or deleted by anyone, including Ifedayo.
-            </p>
-            <dl className="rounded-xl border border-line px-4 py-1 text-sm">
-              {[
-                ["Area", AREA_LABEL[open.area]],
-                ["From and to", open.change],
-                ["Who", person(open.whoId)?.name ?? "Removed admin"],
-                ["When", new Date(open.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos" }) + " WAT"],
-              ].map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-6 border-b border-line py-3 last:border-0">
-                  <dt className="text-ink-subtle">{k}</dt>
-                  <dd className="text-right font-medium text-ink">{v}</dd>
-                </div>
-              ))}
-            </dl>
-            {open.detail && <p className="rounded-xl border border-line p-4 text-sm leading-6 text-ink-muted">{open.detail}</p>}
-          </div>
-        )}
-        <div className="flex justify-end border-t border-line px-6 py-4">
-          <Button variant="dark" onClick={() => setOpen(null)}>
-            Close
-          </Button>
-        </div>
-      </Dialog>
+      <AuditEntryDrawer entry={open} now={now} onClose={() => setOpen(null)} />
     </div>
   );
 }

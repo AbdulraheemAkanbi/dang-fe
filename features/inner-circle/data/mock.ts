@@ -1,6 +1,6 @@
 import { CURRENT_ADMIN } from "@/config/current-admin";
 import { memberStore } from "@/features/members/data/mock";
-import type { ChatAuthor, ChatMessage, Meeting, Schedule } from "../types";
+import type { ChatAuthor, ChatMessage, CircleSettings, Defaulter, Meeting, Schedule, Strike } from "../types";
 
 const HOUR = 3_600_000;
 const NOW = Date.now();
@@ -16,13 +16,13 @@ export const ADMIN_AUTHOR: ChatAuthor = {
   isAdmin: true,
 };
 
-const person = (i: number, isAdmin = false): ChatAuthor => {
-  const m = memberStore[i % memberStore.length]!;
-  return { id: m.id, name: m.name, avatarUrl: m.avatarUrl, isAdmin };
+const byName = (name: string): ChatAuthor => {
+  const m = memberStore.find((x) => x.name === name) ?? memberStore[0]!;
+  return { id: m.id, name: m.name, avatarUrl: m.avatarUrl, isAdmin: false };
 };
-const IFEDAYO: ChatAuthor = { ...person(3, true), name: "Ifedayo" };
-const AMINA = { ...person(1), name: "Amina Giwa" };
-const AISHA = { ...person(0), name: "Aisha Aminu" };
+/** The founder posts as an admin; she is not a member record. */
+const IFEDAYO: ChatAuthor = { id: "ifedayo", name: "Ifedayo", avatarUrl: "/images/signin-image-12.jpg", isAdmin: true };
+const AMINA = byName("Amina Giwa");
 
 export const CHAT = {
   id: "inner-circle",
@@ -46,12 +46,12 @@ const msg = (
   ...extra,
 });
 
-/** Oldest first. */
+/** Oldest first. The design's thread. */
 export const messageStore: ChatMessage[] = [
-  msg(AMINA, "Welcome to the circle, everyone. This is a safe space to share wins, ask for help and plan our monthly roundtables.", 120, {
+  msg(AMINA, "Reminder: tomorrow’s roundtable is all about negotiating your worth. Bring one question you’ve been afraid to ask. 💜", 170, {
     attachments: [
-      { id: "a1", kind: "file", label: "Circle guidelines.pdf" },
-      { id: "a2", kind: "link", label: "Roundtable notes", url: "https://dang.app/notes" },
+      { id: "a1", kind: "file", label: "Web Design Project" },
+      { id: "a2", kind: "file", label: "Figma App Prototype" },
     ],
     reactions: [
       { emoji: "❤️", count: 22, mine: false },
@@ -59,16 +59,16 @@ export const messageStore: ChatMessage[] = [
       { emoji: "😊", count: 55, mine: false },
     ],
   }),
-  msg(IFEDAYO, "So glad to have you all here.", 119),
-  msg(AMINA, "", 118, { imageUrl: "/images/shola-live-event.jpg" }),
-  msg(AMINA, "Sharing the deck from last week’s session on pricing your first offer. Let me know what you think of slide 12.", 50, {
+  msg(IFEDAYO, "Count me in! I’ve got a salary conversation coming up next week and I need this.", 169.5),
+  msg(AMINA, "", 169, { imageUrl: "/images/shola-live-event.jpg" }),
+  msg(AMINA, "Slides from last month’s session are now in Shared Media. Shout if you can’t find them!", 125, {
     attachments: [
-      { id: "a3", kind: "link", label: "Session recording", url: "https://dang.app/recording" },
-      { id: "a4", kind: "file", label: "Pricing deck.pdf" },
+      { id: "a3", kind: "link", label: "Project Link", url: "https://dang.app/notes" },
+      { id: "a4", kind: "image", label: "Web Design Image" },
     ],
   }),
-  msg(person(5), "This was so helpful, thank you!", 49, { reactions: [{ emoji: "❤️", count: 8, mine: false }] }),
-  msg(AISHA, "Reminder: our Women & Leadership roundtable is tomorrow at 7 PM. Bring one question you’re stuck on this month.", 2, {
+  msg(AMINA, "Can we also touch on equity and side businesses? I’ve been thinking about it all week.", 124, { reactions: [{ emoji: "❤️", count: 8, mine: false }] }),
+  msg(AMINA, "Loved last night’s audio room — thank you Ife for hosting 🙌", 2, {
     reactions: [
       { emoji: "👍", count: 22, mine: false },
       { emoji: "😊", count: 8, mine: false },
@@ -100,6 +100,7 @@ const meeting = (
     format: "video",
     hostName: "Aisha Aminu",
     hostAvatarUrl: host.avatarUrl,
+    listening: 0,
     startsAt: at(hoursFromNow),
     endsAt: at(hoursFromNow + 1.5),
     status: hoursFromNow <= 0 ? "live" : "upcoming",
@@ -115,13 +116,75 @@ const meeting = (
   };
 };
 
+const ROUNDTABLE = "An intimate monthly conversation exploring leadership, personal growth, and the experiences of women building meaningful careers, businesses, and communities.";
+
 export const meetingStore: Meeting[] = [
-  meeting("Women & Leadership Monthly Roundtable", 22, { interested: 24 }),
-  meeting("Women & Financial Independence", -0.3, { category: "Finance", interested: 31 }),
-  meeting("Brand Building Masterclass", 50, { category: "Business" }),
-  meeting("Wellness Circle Hangout", 96, { category: "Wellness", format: "in_person" }),
-  meeting("Tech & Innovation Panel", 140, { category: "Tech" }),
-  meeting("Investor Readiness Clinic", 190, { category: "Finance", format: "audio" }),
+  meeting("Women & Leadership Monthly Roundtable", -0.75, { hostName: "Aisha Aminu", description: ROUNDTABLE, listening: 24, interested: 241 }),
+  meeting("Brand Building Masterclass", -0.75, { category: "Business", hostName: "Ifedayo Agoro", description: "How to build a brand people remember, from naming to the first hundred customers.", listening: 24, interested: 188 }),
+  meeting("Wellness Circle Hangout", -0.75, { category: "Wellness", hostName: "Fereedah Bello", format: "audio", description: "A slow hour to check in, breathe and talk about rest without guilt.", listening: 24, interested: 96 }),
+  meeting("Women & Leadership Monthly Roundtable", 22, { hostName: "Aisha Aminu", description: ROUNDTABLE, interested: 24 }),
+  meeting("Brand Building Masterclass", 23, { category: "Business", hostName: "Ifedayo Agoro", interested: 24 }),
+  meeting("Wellness Circle Hangout", 24, { category: "Wellness", hostName: "Fereedah Bello", format: "in_person", interested: 24 }),
 ];
 
 export const MEETING_CATEGORIES = ["Leadership", "Finance", "Business", "Wellness", "Tech", "Career"] as const;
+
+/* ---------- Circle settings, rules and strikes ---------- */
+
+export const circleSettings: CircleSettings = {
+  name: "Inner Circle",
+  tagline: "Officially wealthy women. 💰",
+  privacy: "private",
+  canInvite: true,
+  showMemberList: true,
+  guidelinesOn: true,
+  requireAccept: true,
+  guidelines: [
+    { id: "g1", text: "Be respectful and supportive of fellow members." },
+    { id: "g2", text: "Stay on topic — careers, money, business and wellbeing." },
+    { id: "g3", text: "What’s shared in the circle stays in the circle." },
+    { id: "g4", text: "No spam, self-promotion or unsolicited DMs." },
+  ],
+  whoCanPost: "all",
+  slowMode: "30s",
+  allowLinks: false,
+  allowMedia: true,
+  allowVoice: true,
+  audioRooms: "admins_hosts",
+  quietPeriod: "24h",
+  blocked: ["crypto giveaway", "DM me for promo", "WhatsApp me", "guaranteed returns", "forex signals"],
+  onMatch: "hide_notify",
+  autoFlag: true,
+  strikeReset: "30",
+  emailMember: true,
+};
+
+/** Circle admins (member ids) besides the DANG team. */
+export const circleAdmins = new Set<string>();
+/** member id → ISO time the mute ends. */
+export const mutedUntil = new Map<string, string>();
+/** Suspended inside the circle only (the DANG account is untouched). */
+export const circleSuspended = new Set<string>();
+
+const memberId = (name: string) => memberStore.find((m) => m.name === name)?.id ?? "";
+const TARA = memberId("Tara Durotoye");
+const BISI = memberId("Bisi Adewale");
+const KEMI = memberId("Kemi Adetola");
+
+export const strikeStore: Strike[] = [
+  { id: "st-1", memberId: TARA, rule: "No buying or selling signals", quote: "Join my VIP forex signals group, guaranteed returns", at: at(-16 * 24 - 2), consequence: "warning" },
+  { id: "st-2", memberId: TARA, rule: "No spam or self-promotion", quote: "DM me for promo — 50% off this week only!", at: at(-22), consequence: "muted" },
+];
+mutedUntil.set(TARA, new Date(NOW + 2 * HOUR).toISOString());
+
+export const defaulterStore: Defaulter[] = [
+  { id: "d1", memberId: BISI, name: "Bisi Adewale", kind: "blocked", detail: "Link blocked · Allow links is off", at: at(-2) },
+  { id: "d2", memberId: TARA, name: "Tara Durotoye", kind: "warned", detail: "Warning · Blocked phrase “DM me for promo”", at: at(-22) },
+  { id: "d3", memberId: KEMI, name: "Kemi Adetola", kind: "held", detail: "Slow mode · 4 messages held", at: at(-50) },
+  // Older ones that make up the week's counts (12 blocked, 3 warned, 1 muted).
+  ...Array.from({ length: 11 }, (_, i): Defaulter => ({ id: `d-b${i}`, memberId: BISI, name: "Bisi Adewale", kind: "blocked", detail: "Link blocked · Allow links is off", at: at(-60 - i * 9) })),
+  { id: "d-w1", memberId: KEMI, name: "Kemi Adetola", kind: "warned", detail: "Warning · Off topic selling", at: at(-80) },
+  { id: "d-w2", memberId: BISI, name: "Bisi Adewale", kind: "warned", detail: "Warning · Repeated link", at: at(-100) },
+  { id: "d-m1", memberId: TARA, name: "Tara Durotoye", kind: "muted", detail: "Muted 24 hours · second strike", at: at(-21.9) },
+];
+

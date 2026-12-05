@@ -1,5 +1,5 @@
 import { CURRENT_ADMIN } from "@/config/current-admin";
-import type { AdminRole, AdminUser, AuditArea, AuditEntry, AuditIcon, DeletionRequest, GeneralSettings, Invite, SafetySettings } from "../types";
+import type { AdminRole, AdminUser, AuditArea, AuditEntry, AuditIcon, AuditSection, DeletionRequest, GeneralSettings, Invite, SafetySettings } from "../types";
 
 const DAY = 86_400_000;
 const NOW = Date.now();
@@ -37,15 +37,15 @@ export const ROLE_INVITE_NOTE: Record<Exclude<AdminRole, "owner">, string> = {
 };
 
 export const adminStore: AdminUser[] = [
-  { id: "ifedayo", name: "Ifedayo Agoro", email: "ifedayo@dangcommunity.com", avatarUrl: "/images/signin-image-12.jpg", role: "owner", lastActiveAt: null, addedById: null },
-  { id: "nifemi", name: "Nifemi Olulanke", email: "nifemi@boxando.com", avatarUrl: "/images/signin-image-3.png", role: "admin", lastActiveAt: new Date(NOW - 2 * 3_600_000).toISOString(), addedById: "ifedayo" },
-  { id: "ridwan", name: "Ridwan Lawal", email: "ridwan@boxando.com", avatarUrl: "/images/signin-image-10.png", role: "moderator", lastActiveAt: at(1, 17), addedById: "ifedayo" },
-  { id: "ayo", name: "Ayo Bakare", email: "ayo@boxando.com", avatarUrl: "/images/signin-image-18.jpg", role: "editor", lastActiveAt: at(3, 12), addedById: "nifemi" },
+  { id: "ifedayo", name: "Ifedayo Agoro", email: "ifedayo@dangcommunity.com", avatarUrl: "/images/signin-image-12.jpg", role: "owner", lastActiveAt: null, addedById: null, joinedAt: "2025-02-14T09:00:00.000Z" },
+  { id: "nifemi", name: "Nifemi Olulanke", email: "nifemi@boxando.com", avatarUrl: "/images/signin-image-3.png", role: "admin", lastActiveAt: new Date(NOW - 2 * 3_600_000).toISOString(), addedById: "ifedayo", joinedAt: "2025-06-03T09:00:00.000Z" },
+  { id: "ridwan", name: "Ridwan Lawal", email: "ridwan@boxando.com", avatarUrl: "/images/signin-image-10.png", role: "moderator", lastActiveAt: at(1, 17), addedById: "ifedayo", joinedAt: "2025-09-20T09:00:00.000Z" },
+  { id: "ayo", name: "Ayo Bakare", email: "ayo@boxando.com", avatarUrl: "/images/signin-image-18.jpg", role: "editor", lastActiveAt: at(3, 12), addedById: "nifemi", joinedAt: "2026-01-12T09:00:00.000Z" },
 ];
 
 export const inviteStore: Invite[] = [
-  { id: "inv-1", email: "amara.j@gmail.com", role: "moderator", invitedAt: at(2, 16, 40), invitedById: "nifemi" },
-  { id: "inv-2", email: "support@dangcommunity.com", role: "editor", invitedAt: at(5, 11), invitedById: "ifedayo" },
+  { id: "inv-1", name: "Amara Johnson", email: "amara.j@gmail.com", role: "moderator", invitedAt: at(2, 16, 40), invitedById: "nifemi" },
+  { id: "inv-2", name: "Support Desk", email: "support@dangcommunity.com", role: "editor", invitedAt: at(5, 11), invitedById: "ifedayo" },
 ];
 
 /** Everyone who can appear as "Who" in the audit log. */
@@ -90,6 +90,7 @@ export const safetyStore: SafetySettings = {
     { id: "dang", region: "Inside DANG", name: "DANG moderators", contact: "Private message in the app", hours: "Replies within a few hours", builtIn: true },
   ],
   reasons: [
+    { id: "threat", label: "Threats" },
     { id: "harassment", label: "Harassment" },
     { id: "spam", label: "Spam" },
     { id: "impersonation", label: "Impersonation" },
@@ -112,9 +113,21 @@ export const deletionStore: DeletionRequest[] = [
 /* ---------------- Audit log ---------------- */
 
 let seq = 900;
+
+export const SECTION_LABEL: Record<AuditSection, string> = { general: "General", safety: "Safety", admins: "Admin users", data: "Data", directory: "Directory" };
+
+/** Which Settings tab an entry belongs to. Safety changes are "settings" entries about flagging, crisis alerts, support lines or report reasons. */
+export function sectionFor(area: AuditArea, title: string): AuditSection {
+  if (area === "exports" || area === "deletions") return "data";
+  if (area === "admins") return "admins";
+  if (area === "directory") return "directory";
+  return /flagging|crisis|support line|report reason|alerts|unmask/i.test(title) ? "safety" : "general";
+}
+
 const entry = (area: AuditArea, icon: AuditIcon, title: string, change: string, whoId: string, iso: string, extra: Partial<AuditEntry> = {}): AuditEntry => ({
   id: `AUD-${(seq += 1)}`,
   area,
+  section: sectionFor(area, title),
   icon,
   title,
   change,
@@ -124,16 +137,27 @@ const entry = (area: AuditArea, icon: AuditIcon, title: string, change: string, 
 });
 
 const DESIGNED: AuditEntry[] = [
-  entry("exports", "export", "Exported all member data", "CSV · 2,102 members", "ifedayo", ago(95)),
+  entry("exports", "export", "Exported all member data", "CSV · 2,102 members · reason: board report", "ifedayo", ago(95)),
   entry("settings", "settings", "Changed automatic flagging", "Low to Medium", "nifemi", ago(200)),
   entry("admins", "admin", "Invited an admin", "amara.j@gmail.com as Moderator", "nifemi", at(2, 16, 40)),
-  entry("deletions", "delete", "Completed a deletion request", "Rita Eze · all data removed", "ifedayo", on("2026-11-01", 10, 22), {
+  entry("deletions", "delete", "Completed a deletion request", "Rita Eze · all data removed · 30 day window elapsed", "ifedayo", on("2026-11-01", 10, 22), {
     danger: true,
     detail: "Profile, posts, replies, messages and business profile deleted. Payment records kept for 6 years. Anonymous posts left up.",
   }),
   entry("admins", "role", "Changed a role", "Ayo Bakare, Moderator to Editor", "ifedayo", on("2026-10-28", 14, 5)),
   entry("settings", "colour", "Changed the primary colour", "#5B52D9 to #6660E0", "nifemi", on("2026-10-21", 9, 30)),
   entry("directory", "merge", "Merged services", "Three makeup services into Bridal makeup", "ridwan", on("2026-10-18", 15, 48)),
+  entry("settings", "unmask", "Unmasked an anonymous post", "Confessions · case MOD-1162 · risk to life", "ifedayo", on("2026-10-24", 22, 11), {
+    danger: true,
+    detail: "Approved on the phone after Nifemi could not reach the member any other way. Two members had replied saying they knew who it was and were worried.",
+  }),
+  entry("settings", "crisis", "Changed the crisis alert recipient", "Nifemi Olulanke to Ifedayo Agoro", "ifedayo", on("2026-10-22", 8, 40)),
+  entry("settings", "phone", "Added a crisis support line", "Nigeria · Mentally Aware Nigeria Initiative", "ifedayo", on("2026-10-22", 8, 36)),
+  entry("admins", "admin", "Invited an admin", "ridwan@boxando.com as Moderator", "ifedayo", on("2026-10-14", 12, 2)),
+  entry("settings", "edit", "Changed the community name", "Dang Community to DANG Community", "ifedayo", on("2026-10-09", 17, 25)),
+  entry("admins", "remove_admin", "Removed an admin", "tunde@boxando.com · access revoked", "ifedayo", on("2026-10-02", 11, 18), { danger: true }),
+  entry("exports", "export", "Exported the moderation log", "CSV · 412 actions · Sept 2026", "ifedayo", on("2026-10-01", 9, 0)),
+  entry("settings", "unmask", "Unmasked an anonymous post", "Confessions · case SIG-271 · credible risk to a child", "ifedayo", on("2026-08-17", 23, 5), { danger: true }),
 ];
 
 const FILL: Array<[AuditArea, AuditIcon, string, string]> = [
@@ -160,6 +184,6 @@ const generated = Array.from({ length: 46 }, (_, i) => {
 export const auditStore: AuditEntry[] = [...DESIGNED, ...generated];
 
 /** Every settings, admin, directory and data action writes here. Other features call it too. */
-export function recordAudit(e: Omit<AuditEntry, "id" | "at" | "whoId"> & { whoId?: string }) {
-  auditStore.unshift({ id: `AUD-${(seq += 1)}`, at: new Date().toISOString(), whoId: e.whoId ?? ME_ID, ...e });
+export function recordAudit(e: Omit<AuditEntry, "id" | "at" | "whoId" | "section"> & { whoId?: string }) {
+  auditStore.unshift({ id: `AUD-${(seq += 1)}`, at: new Date().toISOString(), whoId: e.whoId ?? ME_ID, section: sectionFor(e.area, e.title), ...e });
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ACCESS_SHORT } from "../data/mock";
+import { TIER_LABEL } from "../data/mock";
 import { useContentItem, useContentStats } from "../hooks/use-content";
 import type { ContentItem } from "../types";
 import { ContentStatusBadge, formatWhen, Kicker, TypeTile } from "./shared";
@@ -82,14 +82,14 @@ export function PerformanceDrawer({
                   {item.tierViews.map((t) => (
                     <li key={t.tier}>
                       <div className="flex justify-between text-sm">
-                        <span className="text-ink-muted">{ACCESS_SHORT[t.tier]}</span>
+                        <span className="text-ink-muted">{TIER_LABEL[t.tier]}</span>
                         <span className="font-medium text-ink">
                           {t.viewed.toLocaleString("en-NG")} of {t.total.toLocaleString("en-NG")}
                         </span>
                       </div>
                       <div
                         role="progressbar"
-                        aria-label={`${ACCESS_SHORT[t.tier]} reach`}
+                        aria-label={`${TIER_LABEL[t.tier]} reach`}
                         aria-valuemin={0}
                         aria-valuemax={t.total}
                         aria-valuenow={t.viewed}

@@ -1,20 +1,117 @@
 "use client";
 
-import { Bell, BellRing, CalendarDays, ChevronDown, Search, X } from "lucide-react";
+import { Bell, BellRing, CalendarDays, ChevronDown, Copy, Menu, MessageSquare, MoreHorizontal, Pin, PinOff, Search, Settings, Star, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useToastStore } from "@/stores/toast-store";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import {
   useChat,
+  useDeleteMessage,
+  useIcMembers,
   useInnerCircleUi,
   useMessages,
+  usePinMessage,
+  useRestoreMessage,
+  useStarMessage,
   useSchedules,
   useSendMessage,
   useToggleReaction,
   useToggleScheduleReminder,
 } from "../hooks/use-inner-circle";
+import type { ChatMessage, IcMember } from "../types";
 import { Composer, MessageList } from "./chat";
+import { firstName, useCircleMemberActions } from "./member-actions";
+
+const ALL_MEMBERS = { search: "", status: "all" as const, sort: "name" as const, page: 1, pageSize: 1000 };
+const preview = (m: ChatMessage) => m.body || (m.imageUrl ? "Photo" : m.attachments.map((a) => a.label).join(", "));
+const toolBtn = "rounded-md p-1.5 text-ink-muted hover:bg-black/5 hover:text-ink";
+
+/** Hover toolbar on a message: message her privately, pin, star, and the rest under ⋯. */
+function MessageActions({ m, member, actions }: { m: ChatMessage; member?: IcMember; actions: ReturnType<typeof useCircleMemberActions> }) {
+  const router = useRouter();
+  const toast = useToastStore((s) => s.push);
+  const pin = usePinMessage();
+  const star = useStarMessage();
+  const del = useDeleteMessage();
+  const restore = useRestoreMessage();
+  const first = firstName(m.author.name);
+  const togglePin = () =>
+    pin.mutate(
+      { id: m.id, pinned: !m.pinned },
+      { onSuccess: () => toast({ tone: "success", icon: m.pinned ? PinOff : Pin, title: m.pinned ? "Message unpinned" : "Pinned to the top of the circle", description: m.pinned ? undefined : "Every member sees it above the chat." }) }
+    );
+  const items: DropdownMenuItem[] = [
+    { id: "pin", label: m.pinned ? "Unpin message" : "Pin message", icon: m.pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />, onSelect: togglePin },
+    ...(m.body
+      ? [
+          {
+            id: "copy",
+            label: "Copy text",
+            icon: <Copy className="size-4" aria-hidden />,
+            onSelect: () =>
+              void navigator.clipboard.writeText(m.body).then(
+                () => toast({ tone: "success", title: "Copied" }),
+                () => toast({ tone: "error", title: "Couldn’t copy", description: "Your browser blocked the clipboard." })
+              ),
+          },
+        ]
+      : []),
+    ...(member
+      ? [
+          { id: "dm", label: `Message ${first} privately`, icon: <MessageSquare className="size-4" aria-hidden />, onSelect: () => router.push(`/messages?to=member:${member.id}`) },
+          member.mutedUntil
+            ? { id: "muted", label: `${first} is muted`, disabled: true, icon: <Bell className="size-4" aria-hidden />, onSelect: () => undefined }
+            : { id: "mute", label: `Mute ${first} for 24h`, icon: <Bell className="size-4" aria-hidden />, onSelect: () => actions.mute(member) },
+        ]
+      : []),
+    {
+      id: "delete",
+      label: "Delete for everyone",
+      tone: "danger",
+      divider: true,
+      icon: <Trash2 className="size-4" aria-hidden />,
+      onSelect: () =>
+        del.mutate(m.id, {
+          onSuccess: (snap) => toast({ tone: "success", icon: Trash2, title: "Message deleted for everyone", action: { label: "Undo", onClick: () => restore.mutate(snap) } }),
+          onError: () => toast({ tone: "error", title: "Couldn’t delete it", description: "Please try again." }),
+        }),
+    },
+    ...(member ? [{ id: "remove", label: "Remove from circle", tone: "danger" as const, icon: <X className="size-4" aria-hidden />, onSelect: () => actions.askRemove([member]) }] : []),
+  ];
+  return (
+    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-white p-0.5 shadow-sm">
+      {member && (
+        <button type="button" onClick={() => router.push(`/messages?to=member:${member.id}`)} aria-label={`Message ${first} privately`} title={`Message ${first} privately`} className={toolBtn}>
+          <MessageSquare className="size-4" aria-hidden />
+        </button>
+      )}
+      <button type="button" onClick={togglePin} aria-label={m.pinned ? "Unpin message" : "Pin message"} title={m.pinned ? "Unpin" : "Pin"} className={cn(toolBtn, m.pinned && "text-brand-500")}>
+        <Pin className={cn("size-4", m.pinned && "fill-current")} aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={() => star.mutate({ id: m.id, starred: !m.starred })}
+        aria-pressed={Boolean(m.starred)}
+        aria-label={m.starred ? "Unstar message" : "Star message"}
+        title={m.starred ? "Unstar" : "Star (only you see it)"}
+        className={cn(toolBtn, m.starred && "text-[#f0a30a]")}
+      >
+        <Star className={cn("size-4", m.starred && "fill-current")} aria-hidden />
+      </button>
+      <DropdownMenu
+        label={`More actions for ${m.author.name}’s message`}
+        width={220}
+        triggerClassName="rounded-md bg-brand-50 p-1.5 text-brand-500 hover:bg-brand-100"
+        trigger={<MoreHorizontal className="size-4" aria-hidden />}
+        items={items}
+      />
+    </div>
+  );
+}
 
 const TZ = "Africa/Lagos";
 const scheduleWhen = (iso: string) => {
@@ -38,6 +135,21 @@ export function ConversationsScreen() {
   const send = useSendMessage();
   const react = useToggleReaction();
   const openMeeting = useInnerCircleUi((s) => s.setMeetingOpen);
+  const openSettings = useInnerCircleUi((s) => s.setSettingsOpen);
+  const { data: members } = useIcMembers(ALL_MEMBERS);
+  const byId = new Map((members?.items ?? []).map((m) => [m.id, m]));
+  const memberActions = useCircleMemberActions();
+  const pinned = (messages ?? []).filter((m) => m.pinned);
+  const [pinIndex, setPinIndex] = useState(0);
+  const shownPin = pinned[pinIndex % Math.max(1, pinned.length)];
+  const jumpTo = (id: string) => {
+    setQuery("");
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`msg-${id}`);
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      el?.animate([{ backgroundColor: "rgb(238 240 253)" }, { backgroundColor: "transparent" }], { duration: 1600 });
+    });
+  };
   const [schedulesOpen, setSchedulesOpen] = useState(true);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -60,6 +172,17 @@ export function ConversationsScreen() {
       <aside className="border-b border-line bg-surface-page/60 lg:min-h-[640px] lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between px-5 py-5">
           <h2 className="font-heading text-xl font-medium">Chats</h2>
+          <DropdownMenu
+            label="Chat options"
+            width={220}
+            triggerClassName="rounded-md p-1 text-ink hover:bg-black/5"
+            trigger={<Menu className="size-5" aria-hidden />}
+            items={[
+              { id: "settings", label: "Circle settings", icon: <Settings className="size-4" aria-hidden />, onSelect: () => openSettings(true) },
+              { id: "search", label: "Search messages", icon: <Search className="size-4" aria-hidden />, onSelect: () => setSearching(true) },
+              { id: "meeting", label: "Schedule a session", icon: <CalendarDays className="size-4" aria-hidden />, onSelect: () => openMeeting(true) },
+            ]}
+          />
         </div>
         <button type="button" aria-current="true" className="flex w-full items-center gap-3 border-r-2 border-brand-500 bg-brand-50 px-4 py-4 text-left">
           <CircleMark />
@@ -131,7 +254,13 @@ export function ConversationsScreen() {
           <div className="min-w-0 flex-1">
             <h2 className="font-heading text-lg font-medium">{chat?.name ?? "Inner Circle"}</h2>
             <p className="text-sm text-ink-muted">
-              {chat ? `${chat.people} People • ${chat.totalMessages} Chats Total` : " "}
+              {chat ? (
+                <>
+                  {chat.people} People <span aria-hidden className="mx-1.5 text-ink-subtle">•</span> {chat.activeNow} Active now
+                </>
+              ) : (
+                " "
+              )}
             </p>
           </div>
           {searching ? (
@@ -162,7 +291,30 @@ export function ConversationsScreen() {
               <Search className="size-5" aria-hidden />
             </button>
           )}
+          <button type="button" onClick={() => openSettings(true)} aria-label="Circle settings" className="rounded-md p-2 text-ink hover:bg-black/5">
+            <Settings className="size-5" aria-hidden />
+          </button>
         </header>
+
+        {shownPin && (
+          <div className="flex items-center gap-3 border-b border-line bg-brand-50/60 px-6 py-2.5">
+            <Pin className="size-4 shrink-0 fill-current text-brand-500" aria-hidden />
+            <button type="button" onClick={() => jumpTo(shownPin.id)} className="min-w-0 flex-1 text-left">
+              <span className="block text-xs font-medium text-brand-500">
+                Pinned message{pinned.length > 1 ? ` ${(pinIndex % pinned.length) + 1} of ${pinned.length}` : ""}
+              </span>
+              <span className="block truncate text-sm text-ink">
+                <span className="font-medium">{shownPin.author.name}:</span> {preview(shownPin)}
+              </span>
+            </button>
+            {pinned.length > 1 && (
+              <button type="button" onClick={() => setPinIndex((i) => i + 1)} className="text-xs font-medium text-brand-500 hover:underline">
+                Next
+              </button>
+            )}
+            <UnpinButton id={shownPin.id} />
+          </div>
+        )}
 
         <div className="max-h-[640px] min-h-[420px] flex-1 overflow-y-auto px-6 py-6">
           {isPending ? (
@@ -170,15 +322,35 @@ export function ConversationsScreen() {
           ) : shown.length === 0 ? (
             <p className="py-16 text-center text-sm text-ink-subtle">{q ? "No messages match your search." : "No messages yet. Say hello 👋"}</p>
           ) : (
-            <MessageList messages={shown} onReact={(messageId, emoji) => react.mutate({ messageId, emoji })} />
+            <MessageList
+              messages={shown}
+              onReact={(messageId, emoji) => react.mutate({ messageId, emoji })}
+              renderActions={(m) => <MessageActions m={m} member={byId.get(m.author.id)} actions={memberActions} />}
+            />
           )}
           <div ref={endRef} />
         </div>
 
+        {memberActions.dialogs}
         <Card className="m-4 mt-0 border-0 p-2 shadow-none">
           <Composer label="Message the Inner Circle" onSend={(input) => send.mutateAsync(input)} sending={send.isPending} onVideo={() => openMeeting(true)} />
         </Card>
       </section>
     </div>
+  );
+}
+
+function UnpinButton({ id }: { id: string }) {
+  const pin = usePinMessage();
+  const toast = useToastStore((s) => s.push);
+  return (
+    <button
+      type="button"
+      onClick={() => pin.mutate({ id, pinned: false }, { onSuccess: () => toast({ tone: "success", icon: PinOff, title: "Message unpinned" }) })}
+      aria-label="Unpin this message"
+      className="rounded-md p-1 text-ink-muted hover:bg-black/5 hover:text-ink"
+    >
+      <X className="size-4" aria-hidden />
+    </button>
   );
 }

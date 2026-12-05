@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export const OTP_LENGTH = 4;
+/** The emailed sign-in code is 6 digits. */
+export const OTP_LENGTH = 6;
 
 const email = z
   .string()
@@ -10,8 +11,10 @@ const email = z
 
 export const loginSchema = z.object({
   email,
-  password: z.string().min(1, "Password is required"),
+  password: z.string().min(1, "Password is required").max(72, "Passwords are at most 72 characters"),
   remember: z.boolean(),
+  /** Authenticator code, asked for only when the account has two-factor on. */
+  totp: z.union([z.literal(""), z.string().regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app")]),
 });
 export type LoginValues = z.infer<typeof loginSchema>;
 
@@ -30,6 +33,7 @@ export const resetPasswordSchema = z
     password: z
       .string()
       .min(8, "Use at least 8 characters")
+      .max(72, "Use at most 72 characters")
       .regex(/[A-Za-z]/, "Include at least one letter")
       .regex(/\d/, "Include at least one number"),
     confirmPassword: z.string().min(1, "Confirm your new password"),

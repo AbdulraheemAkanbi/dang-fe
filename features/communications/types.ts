@@ -17,6 +17,18 @@ export interface OpenTarget {
   url?: string;
 }
 
+export interface AnnouncementImage {
+  /** Data URL in mock mode, CDN URL from the API. */
+  url: string;
+  name: string;
+  width: number;
+  height: number;
+  size: number;
+}
+
+/** IANA zone the schedule is read in, or "local" for each member's own time. */
+export type ScheduleZone = string;
+
 export interface Announcement {
   id: string;
   title: string;
@@ -26,6 +38,9 @@ export interface Announcement {
   opensId: string | null;
   /** Pasted link target, when `opensId` is "link". */
   opensUrl?: string;
+  image?: AnnouncementImage;
+  /** Zone the scheduled time was picked in. */
+  timezone?: ScheduleZone;
   status: AnnouncementStatus;
   /** Sent time, or scheduled time. */
   at?: string;
@@ -41,6 +56,8 @@ export interface AnnouncementInput {
   audience: Audience;
   opensId: string | null;
   opensUrl?: string;
+  image?: AnnouncementImage;
+  timezone?: ScheduleZone;
   /** "now" sends, ISO schedules, null saves a draft. */
   when: "now" | string | null;
 }

@@ -7,6 +7,7 @@ import type {
   LogEntry,
   Moderator,
   Person,
+  PriorRecord,
   Priority,
   Report,
   ReportKind,
@@ -62,6 +63,7 @@ const AV = (n: number) => `/images/signin-image-${n}.${[8, 9, 11, 12, 13, 17, 18
 export const KIND_LABEL: Record<ReportKind, string> = { post: "Post", reply: "Reply", message: "Message", profile: "Profile" };
 export const KIND_PLURAL: Record<ReportKind, string> = { post: "Posts", reply: "Replies", message: "Messages", profile: "Profiles" };
 export const REASON_LABEL: Record<ReportReason, string> = {
+  threat: "Threats",
   harassment: "Harassment",
   spam: "Spam",
   impersonation: "Impersonation",
@@ -75,6 +77,7 @@ export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", normal: 
 /** "Why" options in the action dialogs, per action. */
 export const WHY_OPTIONS: Record<ReportOutcome | "escalate" | "unmask", string[]> = {
   warned: [
+    "Threats · threatening another member",
     "Harassment · naming a member publicly",
     "Harassment · insults or name-calling",
     "Spam · selling without permission",
@@ -82,12 +85,14 @@ export const WHY_OPTIONS: Record<ReportOutcome | "escalate" | "unmask", string[]
     "Misinformation · health claims",
   ],
   suspended: [
+    "Threats · threatening another member",
     "Harassment · third upheld report",
     "Harassment · repeated after a warning",
     "Spam · repeated after a warning",
     "Privacy · sharing private screenshots",
   ],
   banned: [
+    "Threats · threat of violence",
     "Harassment · repeated after two warnings",
     "Scam · taking money from members",
     "Spam · returning on a new account",
@@ -143,16 +148,21 @@ interface Seed {
   assignee: string | null;
   outcome?: ReportOutcome;
   body?: string;
+  prior?: PriorRecord[];
 }
 
+const STRIKE = (text: string, at: string): PriorRecord => ({ kind: "warned", text, at });
+
 const SEEDS: Seed[] = [
+  { n: 1186, kind: "message", reason: "threat", excerpt: "If you post my name again I know where your shop is, I will come there myself", place: "Direct message", author: person("Bisi Ola", { avatarUrl: AV(4) }), count: 2, minutes: 4, priority: "high", status: "open", assignee: null, body: "If you post my name again I know where your shop is in Lekki. I will come there myself and you will see what I do." },
+  { n: 1185, kind: "reply", reason: "threat", excerpt: "Keep talking and see what happens to you after the meetup on Saturday", place: "Career Growth", author: person("Halima Sule", { avatarUrl: AV(15) }), count: 3, minutes: 9, priority: "high", status: "open", assignee: null, prior: [STRIKE("Harassment in a reply", "2026-10-02T10:00:00.000Z")] },
   { n: 1183, kind: "profile", reason: "impersonation", excerpt: "Account using Amara Johnson’s photos and name to ask members for money", place: "Profile", author: person("Amara J. Official", { avatarUrl: AV(13), handle: "amara.co", plan: "free", since: "2026-10-30T09:00:00.000Z" }), count: 3, minutes: 60, priority: "high", status: "in_review", assignee: ME_ID, body: "Bio: Official page of Amara Johnson. DM me for investment slots, limited spaces this week." },
   { n: 1182, kind: "reply", reason: "harassment", excerpt: "Why are you like this, nobody asked you and nobody cares what you think", place: "Finance Freedom", author: person("Temi Adeyemi", { avatarUrl: AV(12) }), count: 2, minutes: 120, priority: "normal", status: "open", assignee: null },
   { n: 1181, kind: "post", reason: "spam", excerpt: "Buy real followers, DM me for the price list", place: "Side Hustle", author: person("Zainab Bello", { avatarUrl: AV(3) }), count: 6, minutes: 180, priority: "normal", status: "in_review", assignee: ME_ID },
   { n: 1180, kind: "message", reason: "harassment", excerpt: "Repeated unwanted messages after being asked to stop", place: "Direct message", author: person("Funke Alabi", { avatarUrl: AV(5) }), count: 1, minutes: 300, priority: "high", status: "open", assignee: null, body: "Why are you ignoring me? I can see you are online. Answer me or I will keep sending until you do." },
-  { n: 1179, kind: "post", reason: "misinformation", excerpt: "This tea cures fibroids in two weeks, no doctor needed", place: "Wellness", author: person("Nkechi Eze", { avatarUrl: AV(18) }), count: 2, minutes: 1500, priority: "normal", status: "resolved", assignee: "ridwan", outcome: "removed" },
+  { n: 1179, kind: "post", reason: "misinformation", excerpt: "This tea cures fibroids in two weeks, no doctor needed", place: "Wellness", author: person("Nkechi Eze", { avatarUrl: AV(18) }), count: 2, minutes: 1500, priority: "normal", status: "resolved", assignee: "ridwan", outcome: "removed", prior: [STRIKE("Health claims in Wellness", "2026-09-30T10:00:00.000Z")] },
   { n: 1178, kind: "reply", reason: "off_topic", excerpt: "Selling ankara fabric in the comments again", place: "Style Circle", author: person("Simi Balogun", { avatarUrl: AV(14) }), count: 1, minutes: 1620, priority: "low", status: "resolved", assignee: "nifemi", outcome: "dismissed" },
-  { n: 1177, kind: "post", reason: "privacy", excerpt: "Shared another member’s private screenshot", place: "Inner Circle", author: person("Aisha Aminu", { avatarUrl: AV(16) }), count: 5, minutes: 2900, priority: "high", status: "resolved", assignee: "nifemi", outcome: "removed" },
+  { n: 1177, kind: "post", reason: "privacy", excerpt: "Shared another member’s private screenshot", place: "Inner Circle", author: person("Aisha Aminu", { avatarUrl: AV(16) }), count: 5, minutes: 2900, priority: "high", status: "resolved", assignee: "nifemi", outcome: "removed", prior: [STRIKE("Sharing a private screenshot", "2026-10-12T10:00:00.000Z"), STRIKE("Harassment in a reply", "2026-08-20T10:00:00.000Z")] },
   { n: 1176, kind: "post", reason: "spam", excerpt: "Join my investment group, 40% returns every week guaranteed", place: "Money Moves", author: person("Kemi Adeoye", { avatarUrl: AV(6) }), count: 3, minutes: 3100, priority: "normal", status: "open", assignee: null },
   { n: 1175, kind: "reply", reason: "harassment", excerpt: "You people are clowns, this whole community is a joke", place: "Career Growth", author: person("Bisi Ola", { avatarUrl: AV(4) }), count: 2, minutes: 4300, priority: "normal", status: "open", assignee: null },
   { n: 1174, kind: "message", reason: "harassment", excerpt: "Keeps sending voice notes after I blocked her on WhatsApp", place: "Direct message", author: person("Halima Sule", { avatarUrl: AV(15) }), count: 1, minutes: 5200, priority: "normal", status: "open", assignee: null },
@@ -183,7 +193,7 @@ function toReport(s: Seed): Report {
     assigneeId: s.assignee,
     outcome: s.outcome,
     history: s.status === "resolved" ? [...history, h(`Resolved: ${s.outcome === "removed" ? "content removed" : "report dismissed"}`, ago(s.minutes - 40), undefined, true)] : history,
-    prior: [],
+    prior: s.prior ?? [],
   };
 }
 
@@ -359,6 +369,8 @@ export const ACTION_TITLE: Record<LogAction, string> = {
   resources: "Shared support resources",
   checked_in: "Marked as checked in",
   escalate: "Escalated to Ifedayo",
+  approve: "Approved an anonymous post",
+  reject: "Rejected an anonymous post",
 };
 
 let logSeq = 4471;

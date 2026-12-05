@@ -3,16 +3,26 @@
 import { Bell, ChevronDown, Menu, MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { ProfileDialog } from '@/features/account/components/profile-dialog';
+import { useAccountSummary } from '@/features/account/hooks/use-account';
+import { useCurrentAdmin } from '@/features/auth/hooks/use-auth';
+import { ROLE_LABEL } from '@/services';
 import { useUnreadMessages } from '@/features/messages/hooks/use-messages';
 import { useNotifications } from '@/features/notifications/hooks/use-notifications';
 import { cn } from '@/lib/cn';
-import { CURRENT_ADMIN } from '@/config/current-admin';
 import { useUiStore } from '@/stores/ui-store';
 import { Avatar } from '@/components/ui/avatar';
 import { SearchInput } from '@/components/ui/search-input';
 
 export function Topbar() {
   const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
+  const openProfile = useUiStore((s) => s.openProfile);
+  const summary = useAccountSummary().data;
+  const urgent = summary?.urgent ?? 0;
+  const inbox = summary?.unread ?? 0;
+  // The signed-in admin from the API.
+  const admin = useCurrentAdmin().data;
+  const name = admin?.name ?? '';
   const unread = useUnreadMessages().data ?? 0;
   const pathname = usePathname();
   const onMessages = pathname.startsWith('/messages');
@@ -70,15 +80,29 @@ export function Topbar() {
           <Bell className="size-5" />
           {unreadNotifications > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-danger" aria-hidden />}
         </Link>
-        <button type="button" className="flex items-center gap-3 rounded-lg py-1 pl-1 pr-2 hover:bg-black/5">
-          <Avatar name={CURRENT_ADMIN.name} src={CURRENT_ADMIN.avatarUrl} online />
+        <button
+          type="button"
+          onClick={() => openProfile('account')}
+          aria-haspopup="dialog"
+          aria-label={`Your profile${urgent ? `, ${urgent} urgent` : ''}${inbox ? `, ${inbox} unread in your inbox` : ''}`}
+          className="flex items-center gap-3 rounded-lg py-1 pl-1 pr-2 hover:bg-black/5"
+        >
+          <span className="relative">
+            <Avatar name={name || 'Admin'} src={admin?.avatarUrl} online />
+            {urgent > 0 && (
+              <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-danger text-[9px] font-semibold text-white ring-2 ring-white" aria-hidden>
+                {urgent}
+              </span>
+            )}
+          </span>
           <span className="hidden text-left leading-tight sm:block">
-            <span className="block text-[13px] font-medium">{CURRENT_ADMIN.name}</span>
-            <span className="block text-[11px] text-ink-subtle">{CURRENT_ADMIN.role}</span>
+            <span className="block text-[13px] font-medium">{name}</span>
+            <span className="block text-[11px] text-ink-subtle">{admin ? ROLE_LABEL[admin.role] : ''}</span>
           </span>
           <ChevronDown className="hidden size-4 text-ink-muted sm:block" aria-hidden />
         </button>
       </div>
+      <ProfileDialog />
     </header>
   );
 }

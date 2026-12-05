@@ -1,3 +1,4 @@
+import { CURRENT_ADMIN } from "@/config/current-admin";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
 import { REASON_LABEL } from "@/features/moderation/data/mock";
@@ -8,6 +9,7 @@ import {
   deletionStore,
   generalStore,
   inviteStore,
+  ME_ID,
   MEMBER_COUNT,
   OPENING_TABS,
   person,
@@ -17,6 +19,9 @@ import {
   TIMEZONES,
 } from "../data/mock";
 import type {
+  AdminAudit,
+  AdminAuditFilters,
+  AdminAuditPerson,
   AdminList,
   AdminRole,
   AuditEntry,
@@ -26,11 +31,29 @@ import type {
   DataOverview,
   ExportPart,
   ExportRange,
+  AuditSection,
   GeneralSettings,
   Invite,
   ReportReasonSetting,
   SafetySettings,
 } from "../types";
+
+const SECTIONS: AuditSection[] = ["general", "safety", "admins", "data", "directory"];
+
+/** Lagos-midnight-based start of a range, matching the main audit log. */
+function rangeStart(range: AuditFilters["range"], now: number) {
+  if (range === "all") return 0;
+  if (range === "today") return now - (now % DAY) - 3_600_000;
+  return now - (range === "7d" ? 7 : 30) * DAY;
+}
+
+function auditPerson(id: string): AdminAuditPerson {
+  if (id === ME_ID)
+    return { id, name: CURRENT_ADMIN.name, email: "admin@dangcommunity.com", avatarUrl: person(ME_ID)?.avatarUrl, role: "admin", joinedAt: "2025-03-01T09:00:00.000Z", lastActiveAt: null };
+  const a = adminStore.find((x) => x.id === id);
+  if (!a) throw new ApiError(404, "Admin not found");
+  return { id: a.id, name: a.name, email: a.email, avatarUrl: a.avatarUrl, role: a.role, joinedAt: a.joinedAt, lastActiveAt: a.lastActiveAt };
+}
 
 const delay = (ms = 300): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const DAY = 86_400_000;
@@ -107,23 +130,25 @@ export const settingsService = {
     const q = search.trim().toLowerCase();
     const match = (s: string) => !q || s.toLowerCase().includes(q);
     const active = adminStore.filter((a) => (match(a.name) || match(a.email)) && (!role || a.role === role));
-    const invited = inviteStore.filter((i) => match(i.email) && (!role || i.role === role));
+    const invited = inviteStore.filter((i) => (match(i.email) || match(i.name)) && (!role || i.role === role));
     const roleCounts = { "": adminStore.length + inviteStore.length } as AdminList["roleCounts"];
     for (const r of ["owner", "admin", "moderator", "editor"] as const)
       roleCounts[r] = adminStore.filter((a) => a.role === r).length + inviteStore.filter((i) => i.role === r).length;
     return { active, invited: [...invited].sort((a, b) => b.invitedAt.localeCompare(a.invitedAt)), roleCounts, now: Date.now() };
   },
 
-  async invite(email: string, role: Invite["role"]): Promise<Invite> {
-    if (!isMockMode) return apiRequest<Invite>("/settings/admins/invites", { method: "POST", body: { email, role } });
+  async invite(name: string, email: string, role: Invite["role"]): Promise<Invite> {
+    if (!isMockMode) return apiRequest<Invite>("/settings/admins/invites", { method: "POST", body: { name, email, role } });
     await delay(400);
+    const n = name.trim().replace(/\s+/g, " ");
+    if (n.length < 2) throw new ApiError(422, "Add their full name.");
     const e = email.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new ApiError(422, "That doesn’t look like an email address.");
     if (adminStore.some((a) => a.email.toLowerCase() === e)) throw new ApiError(409, "That person is already an admin.");
     if (inviteStore.some((i) => i.email.toLowerCase() === e)) throw new ApiError(409, "They already have an invite. Resend it from the Invited tab.");
-    const inv: Invite = { id: createId(), email: e, role, invitedAt: new Date().toISOString(), invitedById: "me" };
+    const inv: Invite = { id: createId(), name: n, email: e, role, invitedAt: new Date().toISOString(), invitedById: "me" };
     inviteStore.unshift(inv);
-    recordAudit({ area: "admins", icon: "admin", title: "Invited an admin", change: `${e} as ${ROLE_LABEL[role]}` });
+    recordAudit({ area: "admins", icon: "admin", title: "Invited an admin", change: `${n} (${e}) as ${ROLE_LABEL[role]}` });
     return inv;
   },
 
@@ -135,7 +160,7 @@ export const settingsService = {
     const before = target.role;
     if (before === role) return;
     target.role = role;
-    const name = kind === "admin" ? (target as { name: string }).name : (target as Invite).email;
+    const name = kind === "admin" ? (target as { name: string }).name : (target as Invite).name;
     recordAudit({ area: "admins", icon: "role", title: "Changed a role", change: `${name}, ${ROLE_LABEL[before]} to ${ROLE_LABEL[role]}` });
   },
 
@@ -269,7 +294,7 @@ export const settingsService = {
     if (!isMockMode) return apiRequest<AuditList>("/settings/audit", { query: { ...f } });
     await delay();
     const now = Date.now();
-    const start = f.range === "all" ? 0 : f.range === "today" ? now - (now % DAY) - 3_600_000 : now - (f.range === "7d" ? 7 : 30) * DAY;
+    const start = rangeStart(f.range, now);
     const q = f.search.trim().toLowerCase();
     const base = auditStore.filter(
       (e) => new Date(e.at).getTime() >= start && (!q || [e.title, e.change, person(e.whoId)?.name ?? ""].some((v) => v.toLowerCase().includes(q)))
@@ -284,6 +309,43 @@ export const settingsService = {
     const totalPages = Math.max(1, Math.ceil(rows.length / f.pageSize));
     const page = Math.min(f.page, totalPages);
     return { items: rows.slice((page - 1) * f.pageSize, page * f.pageSize), page, pageSize: f.pageSize, totalItems: rows.length, totalPages, areaCounts, whoCounts, now };
+  },
+
+  /** One admin's entries: "Everything Ifedayo has changed". */
+  async adminAudit(id: string, f: AdminAuditFilters): Promise<AdminAudit> {
+    if (!isMockMode) return apiRequest<AdminAudit>(`/settings/audit/admins/${id}`, { query: { ...f } });
+    await delay();
+    const now = Date.now();
+    const admin = auditPerson(id);
+    const theirs = auditStore.filter((e) => e.whoId === id);
+    const start = rangeStart(f.range, now);
+    const q = f.search.trim().toLowerCase();
+    const base = theirs.filter((e) => new Date(e.at).getTime() >= start && (!q || [e.id, e.title, e.change].some((v) => v.toLowerCase().includes(q))));
+    const sectionCounts = { all: base.length } as AdminAudit["sectionCounts"];
+    for (const s of SECTIONS) sectionCounts[s] = base.filter((e) => e.section === s).length;
+    const rows = base.filter((e) => f.section === "all" || e.section === f.section).sort((a, b) => b.at.localeCompare(a.at));
+    const totalPages = Math.max(1, Math.ceil(rows.length / f.pageSize));
+    const page = Math.min(f.page, totalPages);
+    return {
+      admin,
+      stats: {
+        total: theirs.length,
+        last30: theirs.filter((e) => now - new Date(e.at).getTime() < 30 * DAY).length,
+        sensitive: theirs.filter((e) => e.danger).length,
+        unmasks: theirs.filter((e) => e.icon === "unmask").length,
+      },
+      items: rows.slice((page - 1) * f.pageSize, page * f.pageSize),
+      page,
+      pageSize: f.pageSize,
+      totalItems: rows.length,
+      totalPages,
+      sectionCounts,
+      now,
+    };
+  },
+
+  async allAdminAudit(id: string, f: Omit<AdminAuditFilters, "page" | "pageSize">): Promise<AuditEntry[]> {
+    return (await settingsService.adminAudit(id, { ...f, page: 1, pageSize: 100_000 })).items;
   },
 
   async allAudit(f: Omit<AuditFilters, "page" | "pageSize">): Promise<AuditEntry[]> {

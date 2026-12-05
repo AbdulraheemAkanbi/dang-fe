@@ -123,7 +123,7 @@ export function ReportStatusBadge({ status }: { status: ReportStatus }) {
 }
 
 export const CRISIS_STATUS: Record<CrisisStatus, { label: string; tone: "danger" | "warning" | "success"; dot: string }> = {
-  needs_human: { label: "Needs a human", tone: "danger", dot: "bg-danger" },
+  needs_human: { label: "Urgent", tone: "danger", dot: "bg-danger" },
   checked_in: { label: "Checked in", tone: "warning", dot: "bg-[#c2701f]" },
   closed: { label: "Closed", tone: "success", dot: "bg-success" },
 };
@@ -181,6 +181,8 @@ export const ACTION_STYLE: Record<LogAction, { Icon: LucideIcon; tile: string; d
   resources: { Icon: LifeBuoy, tile: "bg-success-soft text-success" },
   checked_in: { Icon: CircleCheck, tile: "bg-success-soft text-success" },
   escalate: { Icon: ArrowUpRight, tile: "bg-[#fdf0e3] text-[#c2701f]" },
+  approve: { Icon: CircleCheck, tile: "bg-success-soft text-success" },
+  reject: { Icon: Trash2, tile: "bg-danger-soft text-danger" },
 };
 
 export function ActionTile({ action, size = "md" }: { action: LogAction; size?: "md" | "lg" }) {
@@ -234,6 +236,7 @@ export function ActionDialog({
   description,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
   confirmVariant = "dark",
   confirmDisabled,
   loading,
@@ -247,6 +250,8 @@ export function ActionDialog({
   description: ReactNode;
   children?: ReactNode;
   confirmLabel: string;
+  /** Defaults to "Cancel". */
+  cancelLabel?: string;
   confirmVariant?: "dark" | "danger" | "primary";
   confirmDisabled?: boolean;
   loading?: boolean;
@@ -273,7 +278,7 @@ export function ActionDialog({
         {children && <div className="mt-4 space-y-4">{children}</div>}
         <div className="mt-6 flex justify-end gap-3">
           <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={loading}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button type="submit" variant={confirmVariant} size="lg" loading={loading} disabled={confirmDisabled}>
             {confirmLabel}

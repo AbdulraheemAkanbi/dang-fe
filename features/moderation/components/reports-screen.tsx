@@ -1,9 +1,10 @@
 "use client";
 
-import { CircleCheck, Clock, Eye, Flag, MoreVertical, ShieldAlert, Trash2, User, X } from "lucide-react";
+import { CircleCheck, Clock, Eye, Flag, MoreVertical, ShieldAlert, Siren, Trash2, User, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -16,11 +17,14 @@ import { StatCard } from "@/components/ui/stat-card";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
+import { CURRENT_ADMIN } from "@/config/current-admin";
 import { useToastStore } from "@/stores/toast-store";
-import { KIND_PLURAL, PRIORITY_LABEL, REASON_LABEL } from "../data/mock";
-import { useAssignToMe, useBulkReports, useModerationStats, useReports } from "../hooks/use-moderation";
-import type { Priority, Report, ReportFilters, ReportKind, ReportReason, ReportScope } from "../types";
+import { KIND_PLURAL, ME_ID, moderator, PRIORITY_LABEL, REASON_LABEL } from "../data/mock";
+import { useAssignReports, useAssignToMe, useBulkReports, useModerationStats, useReports } from "../hooks/use-moderation";
+import type { Priority, ReportFilters, ReportKind, ReportReason, ReportRow, ReportScope } from "../types";
+import { AssignDialog } from "./assign-dialog";
 import { useReportActions } from "./report-dialogs";
+import { ReportedMember } from "./reported-member";
 import { KindIcon, KindPill, PRIORITY_DOT, PriorityBadge, ReportsCount, ReportStatusBadge, timeAgo } from "./shared";
 
 const KINDS: ReportKind[] = ["post", "reply", "message", "profile"];
@@ -33,7 +37,7 @@ export function ModerationKpis() {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <StatCard label="Open reports" loading={isPending} value={String(data?.openReports ?? "")} icon={Flag} tone="brand" trend={{ changePercent: data?.openChange ?? 0, periodLabel: "vs yesterday" }} trendText={`+${data?.openChange ?? 0}`} />
-      <StatCard label="Needs a human today" loading={isPending} value={String(data?.needsHuman ?? "")} icon={ShieldAlert} tone="pink" trend={{ changePercent: data?.needsHumanChange ?? 0, periodLabel: "vs yesterday" }} trendText={`+${data?.needsHumanChange ?? 0}`} />
+      <StatCard label="Urgent today" loading={isPending} value={String(data?.needsHuman ?? "")} icon={ShieldAlert} tone="pink" trend={{ changePercent: data?.needsHumanChange ?? 0, periodLabel: "vs yesterday" }} trendText={`+${data?.needsHumanChange ?? 0}`} />
       <StatCard label="Median time to act" loading={isPending} value={`${data?.medianMinutes ?? 0}m`} icon={Clock} tone="success" trend={{ changePercent: data?.medianFasterBy ?? 0, periodLabel: "vs last week" }} trendText={`${data?.medianFasterBy ?? 0}m faster`} />
       <StatCard label="Actions this week" loading={isPending} value={String(data?.actionsThisWeek ?? "")} icon={CircleCheck} tone="warning" trend={{ changePercent: data?.actionsChange ?? 0, periodLabel: "vs last week" }} trendText={`+${data?.actionsChange ?? 0}`} />
     </div>
@@ -46,6 +50,10 @@ export function ReportsScreen() {
   const actions = useReportActions();
   const assign = useAssignToMe();
   const bulk = useBulkReports();
+  const assignTo = useAssignReports();
+  const canAssignOthers = CURRENT_ADMIN.superAdmin;
+  /** Report ids in the Assign dialog, with the current assignee when it's a single case. */
+  const [assigning, setAssigning] = useState<{ ids: string[]; currentId: string | null } | null>(null);
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<ReportFilters, "search">>({ scope: "all", kind: "all", reason: "all", priority: "all", page: 1, pageSize: 10 });
@@ -67,12 +75,18 @@ export function ReportsScreen() {
       return next;
     });
 
-  const menu = (r: Report): DropdownMenuItem[] => {
+  const menu = (r: ReportRow): DropdownMenuItem[] => {
     const done = r.status === "resolved";
     const isProfile = r.kind === "profile";
     return [
       { id: "open", label: "Open the case", icon: icon(Eye), onSelect: () => router.push(`/community/moderation/reports/${r.id}`) },
-      { id: "assign", label: "Assign to me", icon: icon(User), disabled: done, onSelect: () => actions.assignToMe(r) },
+      { id: "assign", label: "Assign to me", icon: icon(User), disabled: done || r.assigneeId === ME_ID, onSelect: () => actions.assignToMe(r) },
+      ...(canAssignOthers
+        ? [{ id: "assign-to", label: "Assign to an admin…", icon: icon(UserPlus), disabled: done, onSelect: () => setAssigning({ ids: [r.id], currentId: r.assigneeId }) }]
+        : []),
+      ...(r.author.memberId
+        ? [{ id: "profile", label: "Open her profile", icon: icon(User), divider: true, onSelect: () => router.push(`/members/${r.author.memberId}`) }]
+        : []),
       { id: "warn", label: "Warn the member", icon: icon(Flag), divider: true, disabled: done, onSelect: () => actions.start("warned", r) },
       { id: "suspend", label: "Suspend the member", icon: icon(Clock), disabled: done, onSelect: () => actions.start("suspended", r) },
       { id: "remove", label: isProfile ? "Remove the profile content" : "Remove the content", tone: "danger", icon: icon(Trash2), disabled: done, onSelect: () => actions.start("removed", r) },
@@ -80,7 +94,7 @@ export function ReportsScreen() {
     ];
   };
 
-  const columns: DataTableColumn<Report>[] = [
+  const columns: DataTableColumn<ReportRow>[] = [
     {
       id: "select",
       headerClassName: "w-10",
@@ -103,21 +117,51 @@ export function ReportsScreen() {
       id: "content",
       header: "Reported content",
       cell: (r) => (
-        <Link href={`/community/moderation/reports/${r.id}`} className="group block max-w-[300px]">
+        <Link href={`/community/moderation/reports/${r.id}`} className="group block max-w-[280px]">
           <span className="block text-xs text-ink-subtle">{r.id}</span>
           <span className="mt-0.5 block truncate text-[15px] font-medium text-ink group-hover:text-brand-500">{r.excerpt}</span>
-          <span className="mt-0.5 block truncate text-xs text-ink-subtle">
-            {r.place === "Profile" ? `Profile · @${r.author.handle ?? r.author.name}` : `${r.place} · ${r.author.name}`}
-          </span>
+          <span className="mt-0.5 block truncate text-xs text-ink-subtle">{r.place}</span>
         </Link>
       ),
     },
+    { id: "member", header: "Reported member", cell: (r) => <ReportedMember report={r} /> },
     { id: "kind", header: "Kind", cell: (r) => <KindPill kind={r.kind} /> },
-    { id: "reason", header: "Reason", cell: (r) => <span className="whitespace-nowrap">{REASON_LABEL[r.reason]}</span> },
+    {
+      id: "reason",
+      header: "Reason",
+      cell: (r) =>
+        r.reason === "threat" ? (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-danger">
+            <Siren className="size-3.5" aria-hidden /> Threats
+          </span>
+        ) : (
+          <span className="whitespace-nowrap">{REASON_LABEL[r.reason]}</span>
+        ),
+    },
     { id: "reports", header: "Reports", cell: (r) => <ReportsCount count={r.reporters.length} /> },
-    { id: "raised", header: "Raised", cell: (r) => <span className="whitespace-nowrap">{timeAgo(r.raisedAt, now)}</span> },
     { id: "priority", header: "Priority", cell: (r) => <PriorityBadge priority={r.priority} /> },
-    { id: "status", header: "Status", cell: (r) => <ReportStatusBadge status={r.status} /> },
+    {
+      id: "status",
+      header: "Status",
+      cell: (r) => {
+        const who = moderator(r.assigneeId);
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <ReportStatusBadge status={r.status} />
+            <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-subtle" title={`Raised ${timeAgo(r.raisedAt, now).toLowerCase()}`}>
+              {who ? (
+                <>
+                  <Avatar name={who.name} src={who.avatarUrl} className="size-4" />
+                  {who.short}
+                </>
+              ) : (
+                "Unassigned"
+              )}
+            </span>
+          </span>
+        );
+      },
+    },
     {
       id: "actions",
       header: <span className="sr-only">Actions</span>,
@@ -164,6 +208,15 @@ export function ReportsScreen() {
           >
             <User className="size-4" aria-hidden /> Assign to me
           </button>
+          {canAssignOthers && (
+            <button
+              type="button"
+              onClick={() => setAssigning({ ids, currentId: null })}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10"
+            >
+              <UserPlus className="size-4" aria-hidden /> Assign to…
+            </button>
+          )}
           <button type="button" onClick={() => setConfirm("dismissed")} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10">
             <CircleCheck className="size-4" aria-hidden /> Dismiss
           </button>
@@ -223,9 +276,36 @@ export function ReportsScreen() {
             align="end"
             options={[
               { value: "all", label: "Any reason" },
+              {
+                value: "threat",
+                label: "Threats",
+                description: "Threats of violence or harm",
+                count: data?.reasonCounts.threat,
+                divider: true,
+                icon: (
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-danger-soft text-danger">
+                    <Siren className="size-4" aria-hidden />
+                  </span>
+                ),
+              },
               ...REASONS.map((r, i) => ({ value: r, label: REASON_LABEL[r], count: data?.reasonCounts[r], divider: i === 0 })),
             ]}
           />
+          <button
+            type="button"
+            aria-pressed={f.reason === "threat"}
+            onClick={() => patch({ reason: f.reason === "threat" ? "all" : "threat" })}
+            className={cn(
+              "inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-lg border px-4 text-sm transition-colors",
+              f.reason === "threat" ? "border-danger bg-danger text-white" : "border-line bg-white text-ink hover:border-danger hover:text-danger"
+            )}
+          >
+            <Siren className="size-4" aria-hidden />
+            Threats
+            {data && (
+              <span className={cn("rounded-full px-1.5 text-xs", f.reason === "threat" ? "bg-white/20" : "bg-danger-soft text-danger")}>{data.reasonCounts.threat}</span>
+            )}
+          </button>
           <OptionPicker
             label="Priority"
             value={f.priority}
@@ -252,7 +332,7 @@ export function ReportsScreen() {
             rows={rows}
             getRowId={(r) => r.id}
             isLoading={isPending}
-            minWidth={1040}
+            minWidth={1180}
             emptyState={filtering ? "No reports match these filters." : f.scope === "mine" ? "Nothing is assigned to you." : "No reports here. The queue is clear."}
           />
         </div>
@@ -296,6 +376,34 @@ export function ReportsScreen() {
                 setSelected(new Set());
               },
               onError: () => toast({ tone: "error", title: "Couldn’t complete that", description: "Please try again." }),
+            }
+          )
+        }
+      />
+      <AssignDialog
+        open={assigning !== null}
+        ids={assigning?.ids ?? []}
+        currentId={assigning?.currentId}
+        load={data?.openByAssignee}
+        pending={assignTo.isPending}
+        onCancel={() => setAssigning(null)}
+        onConfirm={(assigneeId) =>
+          assigning &&
+          assignTo.mutate(
+            { ids: assigning.ids, assigneeId },
+            {
+              onSuccess: (n) => {
+                const who = assigneeId === ME_ID ? "you" : (moderator(assigneeId)?.short ?? "them");
+                const skipped = assigning.ids.length - n;
+                toast({
+                  tone: "success",
+                  title: assigning.ids.length === 1 ? `${assigning.ids[0]} assigned to ${who}` : `${n} ${n === 1 ? "report" : "reports"} assigned to ${who}`,
+                  description: skipped > 0 ? `${skipped} ${skipped === 1 ? "was" : "were"} already theirs or resolved.` : assigneeId === ME_ID ? undefined : `${who} will see ${n === 1 ? "it" : "them"} under Assigned to me.`,
+                });
+                setAssigning(null);
+                setSelected(new Set());
+              },
+              onError: (e) => toast({ tone: "error", title: "Couldn’t assign", description: e instanceof Error ? e.message : "Please try again." }),
             }
           )
         }

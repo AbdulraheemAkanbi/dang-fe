@@ -1,16 +1,14 @@
-export class ApiError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+import { env } from '@/config/env';
+import { ApiError } from '@/services/core/api-error';
 
-/** When no API URL is configured the services fall back to typed mock data. */
-export const API_BASE_URL: string = process.env.NEXT_PUBLIC_API_URL ?? '';
-export const isMockMode: boolean = API_BASE_URL === '';
+export { ApiError };
+
+/**
+ * Legacy client for feature services that still run on mock data. Modules move to `services/`
+ * (typed, validated, authenticated) one at a time; these stay on mocks until `NEXT_PUBLIC_USE_MOCKS=false`.
+ */
+export const API_BASE_URL: string = env.apiUrl;
+export const isMockMode: boolean = env.useMocks;
 
 type QueryValue = string | number | boolean | undefined;
 
@@ -44,6 +42,6 @@ export async function apiRequest<TResponse>(
     signal,
   });
 
-  if (!response.ok) throw new ApiError(response.status, await response.text());
+  if (!response.ok) throw await ApiError.fromResponse(response);
   return (await response.json()) as TResponse;
 }
