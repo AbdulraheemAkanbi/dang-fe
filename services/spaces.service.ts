@@ -1,4 +1,5 @@
 import {
+  spaceListSchema,
   spaceSchema,
   type ApiSpace,
   type CreateSpaceInput,
@@ -10,5 +11,13 @@ export const spacesService = {
   /** [Admin] Create a space. */
   createSpace(input: CreateSpaceInput): Promise<ApiSpace> {
     return http.post("/spaces", { body: input, schema: spaceSchema });
+  },
+
+  /** [Member] List visible spaces. Plain array; the only server-side filter is category. */
+  getSpaces(category?: string): Promise<ApiSpace[]> {
+    return http.get("/spaces", {
+      query: { category },
+      schema: spaceListSchema,
+    });
   },
 };

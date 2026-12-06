@@ -15,18 +15,26 @@ export interface CreateSpaceInput {
   isPrivate: boolean;
 }
 
-/** Response shape is undocumented in Swagger, so everything except id and name is optional. */
+/** Space as the API returns it (taken from a real POST /spaces response). */
 export const spaceSchema = z.object({
   id: z.string(),
   name: z.string(),
+  slug: z.string().nullish(),
   description: z.string().nullish(),
   category: z.string().nullish(),
   guidelines: z.union([z.string(), z.array(z.string())]).nullish(),
   type: z.string().nullish(),
   minTier: z.string().nullish(),
   isPrivate: z.boolean().nullish(),
-  isActive: z.boolean().nullish(),
+  streamChannelId: z.string().nullish(),
+  number: z.number().nullish(),
+  coverImageUrl: z.string().nullish(),
+  archivedAt: z.string().nullish(),
+  createdById: z.string().nullish(),
   createdAt: z.string().nullish(),
   updatedAt: z.string().nullish(),
 });
 export type ApiSpace = z.infer<typeof spaceSchema>;
+
+/** `GET /spaces` returns a plain array. */
+export const spaceListSchema = z.array(spaceSchema);

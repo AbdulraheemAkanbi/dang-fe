@@ -84,11 +84,11 @@ export const communityService = {
   },
 
   async listSpaces(filters: SpaceFilters): Promise<SpaceList> {
-    if (!isMockMode)
-      return apiRequest<SpaceList>("/spaces", { query: filters });
-    await delay(300);
+    // The API returns a plain array and only filters by category,
+    // so search, status and paging happen here.
+    const all = (await spacesService.getSpaces()).map(toSpace);
     const q = filters.search.toLowerCase();
-    const base = spaceStore.filter(
+    const base = all.filter(
       (s) =>
         (!q || s.name.toLowerCase().includes(q)) &&
         (!filters.category || s.category.id === filters.category),

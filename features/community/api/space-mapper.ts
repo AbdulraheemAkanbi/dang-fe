@@ -9,11 +9,14 @@ export function toSpace(s: ApiSpace): Space {
     id: s.id,
     code: s.id.slice(0, 8).toUpperCase(),
     name: s.name,
-    slug: "",
+    slug: s.slug ?? "",
     description: s.description ?? "",
-    category: { id: s.category ?? "", name: s.category ?? "Uncategorized" },
+    category: {
+      id: (s.category ?? "").toLowerCase(),
+      name: s.category ?? "Uncategorized",
+    },
     minimumTier: "free",
-    isActive: s.isActive ?? true,
+    isActive: !s.archivedAt,
     coverUrl: "/images/course-cover.png",
     coverFileName: "",
     guidelines: Array.isArray(s.guidelines)
