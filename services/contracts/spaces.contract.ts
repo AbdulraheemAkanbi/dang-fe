@@ -15,6 +15,17 @@ export interface CreateSpaceInput {
   isPrivate: boolean;
 }
 
+/** `PATCH /spaces/{id}` request body (from Swagger). Sent fields only. */
+export interface UpdateSpaceInput {
+  name?: string;
+  description?: string;
+  category?: string;
+  /** One string, not an array. */
+  guidelines?: string;
+  minTier?: string;
+  isPrivate?: boolean;
+}
+
 /** Space as the API returns it (taken from a real POST /spaces response). */
 export const spaceSchema = z.object({
   id: z.string(),

@@ -3,6 +3,7 @@ import {
   spaceSchema,
   type ApiSpace,
   type CreateSpaceInput,
+  type UpdateSpaceInput,
 } from "./contracts/spaces.contract";
 import { http } from "./core/http-client";
 
@@ -24,6 +25,14 @@ export const spacesService = {
   /** [Member] Get one space's details. */
   getSpace(id: string): Promise<ApiSpace> {
     return http.get(`/spaces/${encodeURIComponent(id)}`, {
+      schema: spaceSchema,
+    });
+  },
+
+  /** [Admin] Update a space. */
+  updateSpace(id: string, input: UpdateSpaceInput): Promise<ApiSpace> {
+    return http.patch(`/spaces/${encodeURIComponent(id)}`, {
+      body: input,
       schema: spaceSchema,
     });
   },

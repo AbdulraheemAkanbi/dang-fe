@@ -124,19 +124,18 @@ export const communityService = {
   },
 
   async updateSpace(id: string, update: SpaceUpdate): Promise<Space> {
-    if (!isMockMode)
-      return apiRequest<Space>(`/spaces/${id}`, {
-        method: "PATCH",
-        body: update,
-      });
-    await delay(450);
-    const space = findSpace(id);
-    const { categoryId, ...rest } = update;
-    Object.assign(space, rest, { updatedAt: new Date().toISOString() });
-    if (categoryId)
-      space.category =
-        SPACE_CATEGORIES.find((c) => c.id === categoryId) ?? space.category;
-    return { ...space };
+    const category = update.categoryId
+      ? (SPACE_CATEGORIES.find((c) => c.id === update.categoryId)?.name ??
+        update.categoryId)
+      : undefined;
+    return toSpace(
+      await spacesService.updateSpace(id, {
+        name: update.name,
+        description: update.description,
+        category,
+        guidelines: update.guidelines?.join("\n"),
+      }),
+    );
   },
 
   async deleteSpace(id: string): Promise<void> {
