@@ -20,4 +20,11 @@ export const spacesService = {
       schema: spaceListSchema,
     });
   },
+
+  /** [Member] Get one space's details. */
+  getSpace(id: string): Promise<ApiSpace> {
+    return http.get(`/spaces/${encodeURIComponent(id)}`, {
+      schema: spaceSchema,
+    });
+  },
 };

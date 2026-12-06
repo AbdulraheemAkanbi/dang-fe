@@ -103,9 +103,7 @@ export const communityService = {
   },
 
   async getSpace(id: string): Promise<Space> {
-    if (!isMockMode) return apiRequest<Space>(`/spaces/${id}`);
-    await delay(250);
-    return { ...findSpace(id) };
+    return toSpace(await spacesService.getSpace(id));
   },
 
   async createSpace(input: SpaceInput): Promise<Space> {
