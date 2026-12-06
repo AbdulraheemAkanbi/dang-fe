@@ -1,0 +1,39 @@
+import {
+  spaceListSchema,
+  spaceSchema,
+  type ApiSpace,
+  type CreateSpaceInput,
+  type UpdateSpaceInput,
+} from "./contracts/spaces.contract";
+import { http } from "./core/http-client";
+
+/** `/spaces`: community spaces. */
+export const spacesService = {
+  /** [Admin] Create a space. */
+  createSpace(input: CreateSpaceInput): Promise<ApiSpace> {
+    return http.post("/spaces", { body: input, schema: spaceSchema });
+  },
+
+  /** [Member] List visible spaces. Plain array; the only server-side filter is category. */
+  getSpaces(category?: string): Promise<ApiSpace[]> {
+    return http.get("/spaces", {
+      query: { category },
+      schema: spaceListSchema,
+    });
+  },
+
+  /** [Member] Get one space's details. */
+  getSpace(id: string): Promise<ApiSpace> {
+    return http.get(`/spaces/${encodeURIComponent(id)}`, {
+      schema: spaceSchema,
+    });
+  },
+
+  /** [Admin] Update a space. */
+  updateSpace(id: string, input: UpdateSpaceInput): Promise<ApiSpace> {
+    return http.patch(`/spaces/${encodeURIComponent(id)}`, {
+      body: input,
+      schema: spaceSchema,
+    });
+  },
+};
