@@ -1,5 +1,6 @@
 import { spacesService } from "@/services/spaces.service";
 import { toSpace } from "./space-mapper";
+import { toSpaceMember } from "./member-mapper";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
 import type { Paginated } from "@/types/common";
@@ -153,13 +154,13 @@ export const communityService = {
     spaceId: string,
     filters: MemberFilters,
   ): Promise<MemberList> {
-    if (!isMockMode)
-      return apiRequest<MemberList>(`/spaces/${spaceId}/members`, {
-        query: filters,
-      });
-    await delay(300);
+    // The API returns a plain array with no paging, so search, role, status
+    // and paging happen here.
+    const all = (await spacesService.getSpaceMembers(spaceId)).map(
+      toSpaceMember,
+    );
     const q = filters.search.toLowerCase();
-    const base = (memberStore.get(spaceId) ?? []).filter(
+    const base = all.filter(
       (m) =>
         m.role === filters.role &&
         (!q ||
