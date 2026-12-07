@@ -7,6 +7,7 @@ import {
   type ApiSpaceMember,
   type CreateSpaceInput,
   type UpdateSpaceInput,
+  type InviteMemberInput,
 } from "./contracts/spaces.contract";
 import { http } from "./core/http-client";
 
@@ -56,6 +57,14 @@ export const spacesService = {
   getSpaceMembers(id: string): Promise<ApiSpaceMember[]> {
     return http.get(`/spaces/${encodeURIComponent(id)}/members`, {
       schema: spaceMemberListSchema,
+    });
+  },
+
+  /** [Member/Admin] Invite someone into a space. They are approved straight away. */
+  inviteMember(id: string, input: InviteMemberInput): Promise<ApiSpaceMember> {
+    return http.post(`/spaces/${encodeURIComponent(id)}/invite`, {
+      body: input,
+      schema: spaceMemberSchema,
     });
   },
 };

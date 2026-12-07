@@ -26,6 +26,12 @@ export interface UpdateSpaceInput {
   isPrivate?: boolean;
 }
 
+/** `POST /spaces/{id}/invite` request body. Only userId was needed in testing. */
+export interface InviteMemberInput {
+  userId?: string;
+  email?: string;
+}
+
 /** Space as the API returns it (taken from a real POST /spaces response). */
 export const spaceSchema = z.object({
   id: z.string(),
