@@ -1,7 +1,9 @@
 import {
   spaceListSchema,
+  spaceMemberSchema,
   spaceSchema,
   type ApiSpace,
+  type ApiSpaceMember,
   type CreateSpaceInput,
   type UpdateSpaceInput,
 } from "./contracts/spaces.contract";
@@ -34,6 +36,13 @@ export const spacesService = {
     return http.patch(`/spaces/${encodeURIComponent(id)}`, {
       body: input,
       schema: spaceSchema,
+    });
+  },
+
+  /** [Member] Join an open channel. Returns the new membership. Circles need apply instead. */
+  joinSpace(id: string): Promise<ApiSpaceMember> {
+    return http.post(`/spaces/${encodeURIComponent(id)}/join`, {
+      schema: spaceMemberSchema,
     });
   },
 };

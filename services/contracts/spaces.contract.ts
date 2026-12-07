@@ -49,3 +49,30 @@ export type ApiSpace = z.infer<typeof spaceSchema>;
 
 /** `GET /spaces` returns a plain array. */
 export const spaceListSchema = z.array(spaceSchema);
+
+/** A space membership. From POST /spaces/{id}/join and GET /spaces/{id}/members (real responses). */
+export const spaceMemberSchema = z.object({
+  id: z.string(),
+  spaceId: z.string(),
+  userId: z.string(),
+  /** Seen so far: "ADMIN", "MEMBER". */
+  role: z.string(),
+  /** Seen so far: "APPROVED". */
+  status: z.string(),
+  invitedBy: z.string().nullish(),
+  joinedAt: z.string().nullish(),
+  /** Only present in the members list. */
+  user: z
+    .object({
+      id: z.string(),
+      profile: z
+        .object({
+          displayName: z.string().nullish(),
+          handle: z.string().nullish(),
+          avatarUrl: z.string().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
