@@ -76,3 +76,6 @@ export const spaceMemberSchema = z.object({
     .nullish(),
 });
 export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
+
+/** `GET /spaces/{id}/members` returns a plain array. */
+export const spaceMemberListSchema = z.array(spaceMemberSchema);

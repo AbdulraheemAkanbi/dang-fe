@@ -1,5 +1,6 @@
 import {
   spaceListSchema,
+  spaceMemberListSchema,
   spaceMemberSchema,
   spaceSchema,
   type ApiSpace,
@@ -43,6 +44,18 @@ export const spacesService = {
   joinSpace(id: string): Promise<ApiSpaceMember> {
     return http.post(`/spaces/${encodeURIComponent(id)}/join`, {
       schema: spaceMemberSchema,
+    });
+  },
+
+  /** [Member] Leave a space. Removes the signed-in user from it. */
+  leaveSpace(id: string): Promise<void> {
+    return http.delete(`/spaces/${encodeURIComponent(id)}/members/me`);
+  },
+
+  /** [Member] List the members of a space. Plain array, no paging. */
+  getSpaceMembers(id: string): Promise<ApiSpaceMember[]> {
+    return http.get(`/spaces/${encodeURIComponent(id)}/members`, {
+      schema: spaceMemberListSchema,
     });
   },
 };
