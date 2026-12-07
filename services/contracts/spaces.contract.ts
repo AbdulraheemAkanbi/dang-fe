@@ -32,6 +32,11 @@ export interface InviteMemberInput {
   email?: string;
 }
 
+/** `PATCH /spaces/{id}/members/{memberId}/role` request body. Seen values: MEMBER, LEADER. */
+export interface AssignRoleInput {
+  role: string;
+}
+
 /** Space as the API returns it (taken from a real POST /spaces response). */
 export const spaceSchema = z.object({
   id: z.string(),

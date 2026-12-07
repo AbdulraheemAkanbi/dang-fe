@@ -8,6 +8,7 @@ import {
   type CreateSpaceInput,
   type UpdateSpaceInput,
   type InviteMemberInput,
+  type AssignRoleInput,
 } from "./contracts/spaces.contract";
 import { http } from "./core/http-client";
 
@@ -95,6 +96,18 @@ export const spacesService = {
     return http.patch(
       `/spaces/${encodeURIComponent(id)}/applications/${encodeURIComponent(memberId)}/reject`,
       { schema: spaceMemberSchema },
+    );
+  },
+
+  /** [Member/Admin] Assign a role to a member. memberId is the membership's `id`. */
+  assignRole(
+    id: string,
+    memberId: string,
+    input: AssignRoleInput,
+  ): Promise<ApiSpaceMember> {
+    return http.patch(
+      `/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}/role`,
+      { body: input, schema: spaceMemberSchema },
     );
   },
 };
