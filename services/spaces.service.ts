@@ -67,4 +67,34 @@ export const spacesService = {
       schema: spaceMemberSchema,
     });
   },
+
+  /** [Member] Apply to join a private circle. Creates a PENDING membership. */
+  applyToSpace(id: string): Promise<ApiSpaceMember> {
+    return http.post(`/spaces/${encodeURIComponent(id)}/apply`, {
+      schema: spaceMemberSchema,
+    });
+  },
+
+  /** [Member/Admin] List pending applications for a space. Plain array. */
+  getSpaceApplications(id: string): Promise<ApiSpaceMember[]> {
+    return http.get(`/spaces/${encodeURIComponent(id)}/applications`, {
+      schema: spaceMemberListSchema,
+    });
+  },
+
+  /** [Member/Admin] Approve an application. memberId is the application's `id`. */
+  approveApplication(id: string, memberId: string): Promise<ApiSpaceMember> {
+    return http.patch(
+      `/spaces/${encodeURIComponent(id)}/applications/${encodeURIComponent(memberId)}/approve`,
+      { schema: spaceMemberSchema },
+    );
+  },
+
+  /** [Member/Admin] Reject an application. Not tested yet. */
+  rejectApplication(id: string, memberId: string): Promise<ApiSpaceMember> {
+    return http.patch(
+      `/spaces/${encodeURIComponent(id)}/applications/${encodeURIComponent(memberId)}/reject`,
+      { schema: spaceMemberSchema },
+    );
+  },
 };
