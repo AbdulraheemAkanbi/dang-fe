@@ -46,7 +46,7 @@ export function AreaTrendChart({ data, yTicks, height = 280, seriesLabel }: Area
           />
           <Tooltip
             cursor={{ stroke: BRAND, strokeOpacity: 0.2 }}
-            formatter={(value: number) => [formatNumber(value), seriesLabel]}
+            formatter={(value) => [formatNumber(Number(value)), seriesLabel]}
             contentStyle={{ borderRadius: 8, border: '1px solid #e8eaee', fontSize: 12 }}
           />
           <Area

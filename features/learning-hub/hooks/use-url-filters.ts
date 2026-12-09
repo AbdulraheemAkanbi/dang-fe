@@ -2,11 +2,11 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import { serializeFilters } from "@/lib/url-filters";
 
 export function useUrlFilters<T extends { page: number }>(
-  schema: ZodType<T, ZodTypeDef, unknown>
+  schema: ZodType<T>
 ) {
   const router = useRouter();
   const pathname = usePathname();

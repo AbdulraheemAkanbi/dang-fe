@@ -82,9 +82,9 @@ export function MultiAreaChart<TRow extends { label: string }>({
             domain={[0, max]}
           />
           <Tooltip
-            formatter={(value: number, name: string) => [
-              formatNumber(value),
-              name,
+            formatter={(value, name) => [
+              formatNumber(Number(value)),
+              String(name),
             ]}
             contentStyle={{
               borderRadius: 8,

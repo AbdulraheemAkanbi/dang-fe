@@ -54,7 +54,7 @@ function LessonForm({
   const type = useWatch({ control, name: "type" });
 
   const submit = (values: LessonFormValues) =>
-    onSave(toLessonDraft(values, lesson?.id ?? createId()));
+    onSave(toLessonDraft(values, lesson?.id ?? createId(), lesson ?? undefined));
 
   return (
     <form

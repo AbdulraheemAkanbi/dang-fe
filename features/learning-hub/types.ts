@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Currency, MembershipTier, Trend } from '@/types/common';
 
 export type CourseStatus = 'published' | 'draft';
@@ -88,8 +87,6 @@ export interface LearningOverview {
 export type LessonType = "video_text" | "video" | "text";
 
 export interface LessonDraft {
-  existingVideoName: string | undefined;
-  existingResources: any;
   id: string;
   title: string;
   type: LessonType;
@@ -99,6 +96,10 @@ export interface LessonDraft {
   video: File | null;
   resources: File[];
   estimatedDuration: string;
+  /** Video already saved on the server (editing a course); replaced if a new file is picked. */
+  existingVideoName?: string;
+  /** Resource files already saved on the server (editing a course). */
+  existingResources?: string[];
 }
 
 export interface ModuleDraft {

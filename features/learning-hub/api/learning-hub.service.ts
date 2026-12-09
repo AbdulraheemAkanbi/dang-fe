@@ -328,7 +328,7 @@ const toCourseModules = (modules: readonly ModuleDraft[]): CourseModule[] =>
       content: l.content,
       videoName: l.video?.name ?? l.existingVideoName ?? null,
       resourceNames: [
-        ...l.existingResources,
+        ...(l.existingResources ?? []),
         ...l.resources.map((f) => f.name),
       ],
     })),

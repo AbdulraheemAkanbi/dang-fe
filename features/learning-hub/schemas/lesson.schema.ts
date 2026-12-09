@@ -115,7 +115,9 @@ export function toLessonFormValues(lesson: LessonDraft): LessonFormValues {
 /** Drops fields that don't apply to the chosen type so stale data isn't saved. */
 export function toLessonDraft(
   values: LessonFormValues,
-  id: string
+  id: string,
+  /** The lesson being edited, so files already saved on the server are kept. */
+  previous?: LessonDraft
 ): LessonDraft {
   return {
     id,
@@ -125,6 +127,8 @@ export function toLessonDraft(
     video: hasVideo(values.type) ? values.video : null,
     resources: values.resources,
     estimatedDuration: values.estimatedDuration,
+    existingVideoName: hasVideo(values.type) ? previous?.existingVideoName : undefined,
+    existingResources: previous?.existingResources,
   };
 }
 

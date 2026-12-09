@@ -5,6 +5,7 @@ interface SegmentedControlProps<T extends string> {
   onChange: (value: T) => void;
   options: readonly { value: T; label: string }[];
   ariaLabel: string;
+  className?: string;
 }
 
 export function SegmentedControl<T extends string>({
@@ -12,12 +13,13 @@ export function SegmentedControl<T extends string>({
   onChange,
   options,
   ariaLabel,
+  className,
 }: SegmentedControlProps<T>) {
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-gray-100 p-1"
+      className={cn("grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-gray-100 p-1", className)}
     >
       {options.map((option) => {
         const active = option.value === value;
