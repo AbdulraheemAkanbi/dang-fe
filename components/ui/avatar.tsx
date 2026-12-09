@@ -1,3 +1,6 @@
+'use client';
+
+import { useState } from 'react';
 import { cn } from '@/lib/cn';
 
 interface AvatarProps {
@@ -16,12 +19,14 @@ function initials(name: string): string {
     .join('');
 }
 
+/** A photo, or initials when there is none or it fails to load (a dead CDN link shows initials, not a broken image). */
 export function Avatar({ name, src, className, online }: AvatarProps) {
+  const [failedSrc, setFailedSrc] = useState<string>();
   return (
     <span className={cn('relative inline-flex size-10 shrink-0', className)}>
-      {src ? (
+      {src && failedSrc !== src ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={name} className="size-full rounded-full object-cover" />
+        <img src={src} alt={name} onError={() => setFailedSrc(src)} className="size-full rounded-full object-cover" />
       ) : (
         <span
           aria-label={name}

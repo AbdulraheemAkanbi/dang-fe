@@ -88,13 +88,8 @@ function refreshOnce(): Promise<SessionTokens | null> {
   return refreshing;
 }
 
-async function request<TSchema extends z.ZodType | undefined = undefined>(
-  method: Method,
-  path: string,
-  options: RequestOptions<TSchema> = {},
-): Promise<Result<TSchema>> {
-  const { query, body, signal, auth = true, schema } = options;
-  const url = buildUrl(path, query);
+/** Sends the request with the session, refreshing once on a 401. Throws `ApiError` for any non-2xx. */
+async function fetchOk(method: Method, path: string, url: URL, body: unknown, signal: AbortSignal | undefined, auth: boolean): Promise<Response> {
   let response = await send(method, url, body, signal, auth ? tokenStore.get()?.accessToken : undefined);
 
   if (response.status === 401 && auth && tokenStore.hasSession()) {
@@ -108,6 +103,16 @@ async function request<TSchema extends z.ZodType | undefined = undefined>(
     if (process.env.NODE_ENV === "development") console.warn(`[api] ${method} ${path} → ${error.status}: ${error.messages.join(" | ")}`);
     throw error;
   }
+  return response;
+}
+
+async function request<TSchema extends z.ZodType | undefined = undefined>(
+  method: Method,
+  path: string,
+  options: RequestOptions<TSchema> = {},
+): Promise<Result<TSchema>> {
+  const { query, body, signal, auth = true, schema } = options;
+  const response = await fetchOk(method, path, buildUrl(path, query), body, signal, auth);
 
   const json = await readJson(response);
   if (!schema) return undefined as Result<TSchema>;
@@ -119,6 +124,20 @@ async function request<TSchema extends z.ZodType | undefined = undefined>(
   return parsed.data as Result<TSchema>;
 }
 
+export interface DownloadedFile {
+  blob: Blob;
+  /** From `Content-Disposition` when the API sends one. */
+  fileName?: string;
+}
+
+/** For endpoints that return a file (CSV and the like) rather than JSON. */
+async function download(path: string, options: Pick<RequestOptions, "query" | "signal"> = {}): Promise<DownloadedFile> {
+  const response = await fetchOk("GET", path, buildUrl(path, options.query), undefined, options.signal, true);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  return { blob: await response.blob(), fileName: match?.[1] ? decodeURIComponent(match[1]) : undefined };
+}
+
 /** Typed client for the DANG API. Every module service in `services/` goes through this. */
 export const http = {
   get: <TSchema extends z.ZodType | undefined = undefined>(path: string, options?: Omit<RequestOptions<TSchema>, "body">) =>
@@ -127,4 +146,5 @@ export const http = {
   patch: <TSchema extends z.ZodType | undefined = undefined>(path: string, options?: RequestOptions<TSchema>) => request("PATCH", path, options),
   put: <TSchema extends z.ZodType | undefined = undefined>(path: string, options?: RequestOptions<TSchema>) => request("PUT", path, options),
   delete: <TSchema extends z.ZodType | undefined = undefined>(path: string, options?: RequestOptions<TSchema>) => request("DELETE", path, options),
+  download,
 };

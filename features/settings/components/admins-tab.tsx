@@ -15,28 +15,37 @@ import { SearchInput } from "@/components/ui/search-input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { ROLE_INVITE_NOTE, ROLE_LABEL, ROLE_REACH, ROLE_SHORT } from "../data/mock";
+import { useCurrentAdmin } from "@/features/auth/hooks/use-auth";
+import { errorMessage, type AdminInvite, type GrantableRole, type SettingsAdmin } from "@/services";
 import { useAdmins, useCancelInvite, useChangeRole, useInviteAdmin, useRemoveAdmin, useResendInvite } from "../hooks/use-settings";
-import type { AdminRole, AdminUser, Invite } from "../types";
-import { lastActive, PersonChip, RoleBadge, SettingsCard } from "./shared";
+import { GRANTABLE, ROLE_INVITE_NOTE, ROLE_NAME, ROLE_REACH, ROLE_SHORT, ROLES } from "../roles";
+import type { SettingsRole } from "../types";
+import { lastActive, LoadError, PersonChip, RoleBadge, SettingsCard } from "./shared";
 
-type GrantRole = Exclude<AdminRole, "owner">;
-const GRANTABLE: GrantRole[] = ["admin", "moderator", "editor"];
+type GrantRole = GrantableRole;
 const icon = (Icon: typeof Mail) => <Icon className="size-4" aria-hidden />;
 const first = (name: string) => name.split(" ")[0] ?? name;
-const inviteLink = (i: Invite) => `${typeof window === "undefined" ? "" : window.location.origin}/accept-invite/${i.id}`;
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+function useCopyLink() {
+  const toast = useToastStore((s) => s.push);
+  return (link: string) =>
+    void navigator.clipboard
+      .writeText(link)
+      .then(() => toast({ tone: "success", title: "Link copied", description: "Only send it to the person it is for." }))
+      .catch(() => toast({ tone: "error", title: "Couldn’t copy the link" }));
+}
 
 export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToastStore((s) => s.push);
   const invite = useInviteAdmin();
-  const [name, setName] = useState("");
+  const copy = useCopyLink();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<GrantRole>("moderator");
+  const [role, setRole] = useState<GrantRole>("MODERATOR");
   const [error, setError] = useState("");
   const close = () => {
-    setName("");
     setEmail("");
-    setRole("moderator");
+    setRole("MODERATOR");
     setError("");
     onClose();
   };
@@ -48,35 +57,29 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
       title="Invite somebody into the admin"
       description="They get an email with a link that expires in seven days. Nothing is visible to them until they accept."
       confirmLabel="Send the invite"
-      confirmDisabled={name.trim().length < 2 || !email.includes("@")}
+      confirmDisabled={!EMAIL.test(email.trim())}
       loading={invite.isPending}
       onCancel={close}
       onConfirm={() =>
         invite.mutate(
-          { name, email, role },
+          { email: email.trim().toLowerCase(), role },
           {
             onSuccess: (i) => {
-              toast({ tone: "success", icon: Mail, title: "Invite sent", description: `${i.name} (${i.email}) as ${ROLE_LABEL[i.role]}, expires in 7 days` });
+              const link = i.link;
+              toast({
+                tone: "success",
+                icon: Mail,
+                title: "Invite sent",
+                description: `${i.email} as ${ROLE_NAME[i.role]}, expires in 7 days`,
+                action: link ? { label: "Copy link", onClick: () => copy(link) } : undefined,
+              });
               close();
             },
-            onError: (e) => setError(e instanceof Error ? e.message : "Couldn’t send the invite."),
+            onError: (e) => setError(errorMessage(e, "Couldn’t send the invite.")),
           }
         )
       }
     >
-      <div>
-        <FieldLabel htmlFor="inv-name">Full name</FieldLabel>
-        <Input
-          id="inv-name"
-          autoComplete="off"
-          value={name}
-          placeholder="e.g. Amara Johnson"
-          onChange={(e) => {
-            setName(e.target.value);
-            setError("");
-          }}
-        />
-      </div>
       <div>
         <FieldLabel htmlFor="inv-email">Email address</FieldLabel>
         <Input
@@ -95,7 +98,7 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
       </div>
       <div>
         <p className="mb-1.5 text-[13px] font-medium text-ink">Role</p>
-        <OptionPicker label="Role" value={role} onChange={setRole} options={GRANTABLE.map((r) => ({ value: r, label: ROLE_LABEL[r], description: ROLE_SHORT[r] }))} />
+        <OptionPicker label="Role" value={role} onChange={setRole} options={GRANTABLE.map((r) => ({ value: r, label: ROLE_NAME[r], description: ROLE_SHORT[r] }))} />
         <p className="mt-2 text-xs text-ink-subtle">{ROLE_INVITE_NOTE[role]}</p>
       </div>
     </DecisionDialog>
@@ -108,24 +111,29 @@ export function AdminsTab() {
   const [tab, setTab] = useState<"active" | "invited">("active");
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
-  const [role, setRole] = useState<AdminRole | "">("");
-  const { data, isPending } = useAdmins(debounced, role);
+  const [role, setRole] = useState<SettingsRole | "">("");
+  const { data, isPending, error } = useAdmins(debounced, role);
+  const me = useCurrentAdmin().data;
+  const copy = useCopyLink();
+  /** Owner: anyone but the Owner. Admin: Moderators and Editors. Nobody changes their own role. */
+  const canManage = (a: SettingsAdmin) =>
+    a.role !== "SUPER_ADMIN" && a.id !== me?.id && (me?.role === "SUPER_ADMIN" || (me?.role === "ADMIN" && (a.role === "MODERATOR" || a.role === "EDITOR")));
   const change = useChangeRole();
   const remove = useRemoveAdmin();
   const resend = useResendInvite();
   const cancel = useCancelInvite();
   const [changing, setChanging] = useState<{ kind: "admin" | "invite"; id: string; name: string; role: GrantRole } | null>(null);
-  const [nextRole, setNextRole] = useState<GrantRole>("editor");
-  const [removing, setRemoving] = useState<AdminUser | null>(null);
-  const [cancelling, setCancelling] = useState<Invite | null>(null);
+  const [nextRole, setNextRole] = useState<GrantRole>("EDITOR");
+  const [removing, setRemoving] = useState<SettingsAdmin | null>(null);
+  const [cancelling, setCancelling] = useState<AdminInvite | null>(null);
   const now = data?.now ?? 0;
-  const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." });
+  const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: errorMessage(e) });
   const startChange = (c: NonNullable<typeof changing>) => {
     setChanging(c);
     setNextRole(c.role);
   };
 
-  const activeCols: DataTableColumn<AdminUser>[] = [
+  const activeCols: DataTableColumn<SettingsAdmin>[] = [
     {
       id: "person",
       header: "Person",
@@ -141,14 +149,20 @@ export function AdminsTab() {
     },
     { id: "role", header: "Role", cell: (a) => <RoleBadge role={a.role} /> },
     { id: "active", header: "Last active", cell: (a) => lastActive(a.lastActiveAt, now) },
-    { id: "by", header: "Added by", cell: (a) => <PersonChip id={a.addedById} /> },
+    { id: "by", header: "Added by", cell: (a) => <PersonChip person={a.addedBy} meId={me?.id} /> },
     {
       id: "menu",
       header: <span className="sr-only">Actions</span>,
       className: "w-12",
       cell: (a) =>
-        a.role === "owner" ? (
-          <span className="sr-only">The owner cannot be changed from here</span>
+        !canManage(a) ? (
+          <DropdownMenu
+            label={`Actions for ${a.name}`}
+            width={230}
+            triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
+            trigger={<MoreVertical className="size-4" aria-hidden />}
+            items={[{ id: "log", label: "See what they did", icon: icon(History), onSelect: () => router.push(`/settings/audit/${a.id}`) }]}
+          />
         ) : (
           <DropdownMenu
             label={`Actions for ${a.name}`}
@@ -165,18 +179,16 @@ export function AdminsTab() {
     },
   ];
 
-  const invitedCols: DataTableColumn<Invite>[] = [
+  const invitedCols: DataTableColumn<AdminInvite>[] = [
     {
       id: "person",
       header: "Person",
       cell: (i) => (
         <span className="flex items-center gap-3">
-          <Avatar name={i.name} className="size-10" />
+          <Avatar name={i.email} className="size-10" />
           <span>
-            <span className="block font-medium text-ink">{i.name}</span>
-            <span className="block text-xs text-ink-subtle">
-              {i.email} · invited {lastActive(i.invitedAt, now).toLowerCase()}
-            </span>
+            <span className="block font-medium text-ink">{i.email}</span>
+            <span className="block text-xs text-ink-subtle">invited {lastActive(i.invitedAt, now).toLowerCase()}</span>
           </span>
         </span>
       ),
@@ -186,18 +198,18 @@ export function AdminsTab() {
       id: "active",
       header: "Last active",
       cell: (i) => {
-        const expired = now - new Date(i.invitedAt).getTime() > 7 * 86_400_000;
+        const expired = i.expired || (i.expiresAt ? new Date(i.expiresAt).getTime() < now : now - new Date(i.invitedAt).getTime() > 7 * 86_400_000);
         return <span className="text-[#c2701f]">{expired ? "Link expired" : "Not accepted"}</span>;
       },
     },
-    { id: "by", header: "Added by", cell: (i) => <PersonChip id={i.invitedById} /> },
+    { id: "by", header: "Added by", cell: (i) => <PersonChip person={i.invitedBy} meId={me?.id} /> },
     {
       id: "menu",
       header: <span className="sr-only">Actions</span>,
       className: "w-12",
       cell: (i) => (
         <DropdownMenu
-          label={`Actions for ${i.name}`}
+          label={`Actions for ${i.email}`}
           width={220}
           triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
           trigger={<MoreVertical className="size-4" aria-hidden />}
@@ -206,19 +218,18 @@ export function AdminsTab() {
               id: "resend",
               label: "Resend the invite",
               icon: icon(Mail),
-              onSelect: () => resend.mutate(i.id, { onSuccess: () => toast({ tone: "success", icon: Mail, title: "Invite resent", description: `${i.email}, a new 7 day link` }), onError: fail }),
-            },
-            { id: "role", label: "Change the role", icon: icon(Award), onSelect: () => startChange({ kind: "invite", id: i.id, name: i.name, role: i.role }) },
-            {
-              id: "copy",
-              label: "Copy the link",
-              icon: icon(Copy),
               onSelect: () =>
-                void navigator.clipboard
-                  .writeText(inviteLink(i))
-                  .then(() => toast({ tone: "success", title: "Link copied", description: "Only send it to the person it is for." }))
-                  .catch(() => toast({ tone: "error", title: "Couldn’t copy the link" })),
+                resend.mutate(i.id, {
+                  onSuccess: (fresh) => {
+                    const link = fresh.link;
+                    toast({ tone: "success", icon: Mail, title: "Invite resent", description: `${i.email}, a new 7 day link. The old one no longer works.`, action: link ? { label: "Copy link", onClick: () => copy(link) } : undefined });
+                  },
+                  onError: fail,
+                }),
             },
+            { id: "role", label: "Change the role", icon: icon(Award), onSelect: () => startChange({ kind: "invite", id: i.id, name: i.email, role: i.role }) },
+            // The list doesn't carry the link; it is only returned when the invite is sent or resent.
+            ...(i.link ? [{ id: "copy", label: "Copy the link", icon: icon(Copy), onSelect: () => copy(i.link!) }] : []),
             { id: "cancel", label: "Cancel the invite", tone: "danger", divider: true, icon: icon(Trash2), onSelect: () => setCancelling(i) },
           ]}
         />
@@ -244,18 +255,20 @@ export function AdminsTab() {
             label="Role"
             value={role}
             onChange={setRole}
-            trigger={role ? ROLE_LABEL[role] : "Role"}
+            trigger={role ? ROLE_NAME[role] : "Role"}
             className="w-auto min-w-[100px]"
             menuClassName="w-[220px]"
             align="end"
             options={[
               { value: "", label: "Every role", count: data?.roleCounts[""] },
-              ...(["owner", "admin", "moderator", "editor"] as const).map((r, i) => ({ value: r, label: ROLE_LABEL[r], count: data?.roleCounts[r], divider: i === 0 })),
+              ...ROLES.map((r, i) => ({ value: r, label: ROLE_NAME[r], count: data?.roleCounts[r], divider: i === 0 })),
             ]}
           />
         </div>
         <div className="mt-4">
-          {tab === "active" ? (
+          {error && !data ? (
+            <LoadError error={error} what="the admin users" />
+          ) : tab === "active" ? (
             <DataTable columns={activeCols} rows={data?.active ?? []} getRowId={(a) => a.id} isLoading={isPending} minWidth={760} emptyState="Nobody matches." />
           ) : (
             <DataTable columns={invitedCols} rows={data?.invited ?? []} getRowId={(i) => i.id} isLoading={isPending} minWidth={760} emptyState="No invites waiting." />
@@ -265,7 +278,7 @@ export function AdminsTab() {
 
       <SettingsCard title="What each role can do" description="Owner is Ifedayo and cannot be changed from here.">
         <ul className="divide-y divide-line px-5">
-          {(["owner", "admin", "moderator", "editor"] as const).map((r) => (
+          {ROLES.map((r) => (
             <li key={r} className="flex items-center gap-4 py-3.5 text-sm text-ink-muted">
               <span className="w-24 shrink-0">
                 <RoleBadge role={r} />
@@ -296,7 +309,7 @@ export function AdminsTab() {
             { kind: changing.kind, id: changing.id, role: nextRole },
             {
               onSuccess: () => {
-                toast({ tone: "success", icon: Award, title: "Role changed", description: `${changing.name} is now ${ROLE_LABEL[nextRole]}` });
+                toast({ tone: "success", icon: Award, title: "Role changed", description: `${changing.name} is now ${ROLE_NAME[nextRole]}` });
                 setChanging(null);
               },
               onError: fail,
@@ -316,7 +329,7 @@ export function AdminsTab() {
             >
               <input type="radio" name="role" className="size-4 accent-brand-500" checked={nextRole === r} onChange={() => setNextRole(r)} />
               <span>
-                <span className="block text-sm font-medium text-ink">{ROLE_LABEL[r]}</span>
+                <span className="block text-sm font-medium text-ink">{ROLE_NAME[r]}</span>
                 <span className="block text-xs text-ink-subtle">{ROLE_SHORT[r]}</span>
               </span>
             </label>

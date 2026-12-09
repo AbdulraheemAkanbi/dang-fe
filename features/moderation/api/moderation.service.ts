@@ -12,6 +12,8 @@ import {
   moderator,
   nextLogId,
   reportStore,
+  UNMASK_MIN_JUSTIFICATION,
+  UNMASK_REASON_CODE,
 } from "../data/mock";
 import { anonStore, PROMISE_HOURS, REJECT_REASON_LABEL } from "../data/anonymous";
 import type {
@@ -439,12 +441,17 @@ export const moderationService = {
     return log({ action: "resources", subject: p.id, reason: "From the anonymous queue", outcome: "Sent privately", ref: p.id });
   },
 
-  async unmaskAnon(id: string, why: string, message: string): Promise<LogEntry> {
-    if (!isMockMode) return apiRequest<LogEntry>(`/moderation/anonymous/${id}/unmask`, { method: "POST", body: { why, message } });
+  /** `mfaToken` proves a fresh authenticator check (`POST /auth/mfa/verify`); the mock doesn't check it. */
+  async unmaskAnon(id: string, why: string, message: string, mfaToken: string): Promise<LogEntry> {
+    if (!isMockMode)
+      return apiRequest<LogEntry>(`/posts/${id}/unmask`, {
+        method: "PATCH",
+        body: { reason: UNMASK_REASON_CODE[why], justification: message, confirm: "UNMASK", mfaToken },
+      });
     await delay(400);
     const p = findAnon(id);
     if (p.unmasked) throw new ApiError(409, "Already unmasked.");
-    if (message.trim().length < 10) throw new ApiError(422, "Write what made you decide.");
+    if (message.trim().length < UNMASK_MIN_JUSTIFICATION) throw new ApiError(422, "Write what made you decide.");
     p.unmasked = true;
     recordAudit({ area: "settings", icon: "unmask", title: "Unmasked an anonymous post", change: `${p.space} · ${p.id} · ${why.toLowerCase()}`, danger: true, detail: message });
     return log({ action: "unmask", subject: p.id, reason: `${why}, Ifedayo notified`, outcome: "Permanent, logged", ref: p.id, note: message });

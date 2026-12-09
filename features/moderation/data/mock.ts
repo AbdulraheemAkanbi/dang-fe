@@ -111,6 +111,17 @@ export const WHY_OPTIONS: Record<ReportOutcome | "escalate" | "unmask", string[]
   unmask: ["Credible risk to life", "Credible risk to a child", "Credible risk of serious harm to someone else", "Request from the police with a warrant"],
 };
 
+/** The unmask reasons as the API names them (`UnmaskPostDto.reason`). */
+export const UNMASK_REASON_CODE: Record<string, "RISK_TO_LIFE" | "CHILD_AT_RISK" | "SERIOUS_HARM_TO_OTHERS" | "LEGAL_OBLIGATION"> = {
+  "Credible risk to life": "RISK_TO_LIFE",
+  "Credible risk to a child": "CHILD_AT_RISK",
+  "Credible risk of serious harm to someone else": "SERIOUS_HARM_TO_OTHERS",
+  "Request from the police with a warrant": "LEGAL_OBLIGATION",
+};
+
+/** The API wants at least this much written in "What made you decide". */
+export const UNMASK_MIN_JUSTIFICATION = 20;
+
 /* ---------------- Reports ---------------- */
 
 let historySeq = 0;

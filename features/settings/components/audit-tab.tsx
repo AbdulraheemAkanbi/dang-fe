@@ -14,12 +14,13 @@ import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { settingsService } from "../api/settings.service";
-import { adminStore, ME_ID, person, ROLE_LABEL } from "../data/mock";
-import { useAudit } from "../hooks/use-settings";
-import type { AuditEntry, AuditFilters } from "../types";
-import { AREA_ICON, AREA_LABEL, AuditEntryDrawer, AuditTile, auditCsv, downloadCsv } from "./audit-shared";
-import { auditWhen } from "./shared";
+import { useCurrentAdmin } from "@/features/auth/hooks/use-auth";
+import { AUDIT_AREAS, errorMessage, settingsService, type AuditEntry, type StaffPerson } from "@/services";
+import { useAdmins, useAudit } from "../hooks/use-settings";
+import { AREA_LABEL, rangeFrom, ROLE_NAME } from "../roles";
+import type { AuditFilters } from "../types";
+import { AREA_ICON, AuditEntryDrawer, AuditTile, saveFile } from "./audit-shared";
+import { auditWhen, LoadError, shortName } from "./shared";
 
 const RANGE_LABEL: Record<AuditFilters["range"], string> = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days", all: "Everything" };
 
@@ -29,12 +30,20 @@ export function AuditTab() {
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<AuditFilters, "search">>({ area: "all", whoId: params.get("who") ?? "", range: "all", page: 1, pageSize: 10 });
-  const { data, isPending } = useAudit({ ...f, search: debounced });
+  const { data, isPending, error } = useAudit({ ...f, search: debounced });
+  const me = useCurrentAdmin().data;
+  const team = useAdmins("", "").data?.active ?? [];
   const [open, setOpen] = useState<AuditEntry | null>(null);
   const [exporting, setExporting] = useState(false);
   const now = data?.now ?? 0;
   const patch = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));
-  const people = [...adminStore.map((a) => ({ id: a.id, name: a.name, role: a.role === "owner" ? "Owner" : ROLE_LABEL[a.role], avatarUrl: a.avatarUrl })), { ...person(ME_ID)!, role: "You" }];
+  // Everyone on the team, plus anyone in the log who has since left it.
+  const counts = new Map((data?.admins ?? []).map((a) => [a.id, a.count]));
+  const people: Array<StaffPerson & { label: string }> = [
+    ...team.map((a) => ({ ...a, label: a.id === me?.id ? "You" : a.role === "OTHER" ? "Staff" : ROLE_NAME[a.role] })),
+    ...(data?.admins ?? []).filter((a) => !team.some((t) => t.id === a.id)).map((a) => ({ ...a, label: "Former admin" })),
+  ];
+  const whoName = (id: string) => people.find((p) => p.id === id);
 
   const columns: DataTableColumn<AuditEntry>[] = [
     {
@@ -43,23 +52,25 @@ export function AuditTab() {
       cell: (e) => (
         <button type="button" onClick={() => setOpen(e)} className="flex items-center gap-3 text-left">
           <AuditTile e={e} />
-          <span className={cn("font-medium hover:underline", e.danger ? "text-danger" : "text-ink")}>{e.title}</span>
+          <span className={cn("font-medium hover:underline", e.sensitive ? "text-danger" : "text-ink")}>{e.title}</span>
         </button>
       ),
     },
-    { id: "change", header: "From and to", cell: (e) => <span className="block max-w-[320px] truncate">{e.change}</span> },
+    { id: "change", header: "From and to", cell: (e) => <span className="block max-w-[320px] truncate">{e.change || "—"}</span> },
+    { id: "area", header: "Area", cell: (e) => <span className="whitespace-nowrap text-ink-muted">{AREA_LABEL[e.area]}</span> },
     {
       id: "who",
       header: "Who",
       cell: (e) => {
-        const p = person(e.whoId);
+        const p = e.actor;
+        const short = p ? shortName(p, me?.id) : "";
         return p ? (
           <Link
             href={`/settings/audit/${p.id}`}
-            title={`Everything ${p.short === "You" ? "you have" : `${p.short} has`} changed`}
+            title={`Everything ${short === "You" ? "you have" : `${short} has`} changed`}
             className="inline-flex items-center gap-2 whitespace-nowrap font-medium text-brand-500 hover:underline"
           >
-            <Avatar name={p.name} src={p.avatarUrl} className="size-7" /> {p.short}
+            <Avatar name={p.name} src={p.avatarUrl} className="size-7" /> {short}
           </Link>
         ) : (
           <span className="text-ink-subtle">Removed admin</span>
@@ -72,12 +83,12 @@ export function AuditTab() {
       header: <span className="sr-only">Everything by this admin</span>,
       className: "w-24",
       cell: (e) => {
-        const p = person(e.whoId);
+        const p = e.actor;
         if (!p) return null;
         return (
           <Link
             href={`/settings/audit/${p.id}`}
-            aria-label={`See everything ${p.short === "You" ? "you have" : `${p.name} has`} changed`}
+            aria-label={`See everything ${p.id === me?.id ? "you have" : `${p.name} has`} changed`}
             className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium text-brand-500 hover:underline"
           >
             See all <ChevronRight className="size-4" aria-hidden />
@@ -92,7 +103,7 @@ export function AuditTab() {
       <Card className="flex flex-wrap items-center gap-3 px-5 py-4">
         <Lock className="size-4 shrink-0 text-ink-muted" aria-hidden />
         <p className="min-w-0 flex-1 text-sm text-ink-muted">
-          Settings changes, admin invites, exports and completed deletions. Permanent, and separate from the moderation action log, which lives under Moderation.
+          Everything admins have done, across every area. Permanent: nobody can edit or delete an entry, including the Owner.
         </p>
         <Button
           variant="outline"
@@ -100,9 +111,16 @@ export function AuditTab() {
           onClick={async () => {
             setExporting(true);
             try {
-              const rows = await settingsService.allAudit({ ...f, search: debounced });
-              downloadCsv(`audit-log-${new Date().toISOString().slice(0, 10)}.csv`, auditCsv(rows));
-              toast({ tone: "success", icon: Download, title: "Log exported", description: `${rows.length} entries` });
+              const file = await settingsService.exportAuditLog({
+                q: debounced.trim() || undefined,
+                area: f.area === "all" ? undefined : f.area,
+                adminId: f.whoId || undefined,
+                from: rangeFrom(f.range, Date.now()),
+              });
+              saveFile(file, `audit-log-${new Date().toISOString().slice(0, 10)}.csv`);
+              toast({ tone: "success", icon: Download, title: "Log exported", description: "Up to 10,000 entries, with your filters. The export is in the log too." });
+            } catch (e) {
+              toast({ tone: "error", title: "Couldn’t export the log", description: errorMessage(e) });
             } finally {
               setExporting(false);
             }
@@ -130,14 +148,15 @@ export function AuditTab() {
             value={f.area}
             onChange={(area) => patch({ area })}
             trigger={f.area === "all" ? "Area" : AREA_LABEL[f.area]}
+            searchPlaceholder="Search areas"
             className="w-auto min-w-[100px]"
             menuClassName="w-[250px]"
             align="end"
             options={[
-              { value: "all", label: "Everything", count: data?.areaCounts.all },
-              ...(["settings", "admins", "directory", "exports", "deletions"] as const).map((a, i) => {
+              { value: "all", label: "Everything", count: f.area === "all" ? data?.total : undefined },
+              ...AUDIT_AREAS.map((a, i) => {
                 const Icon = AREA_ICON[a];
-                return { value: a, label: AREA_LABEL[a], count: data?.areaCounts[a], divider: i === 0 || a === "exports", icon: <Icon className="size-4 text-ink-muted" aria-hidden /> };
+                return { value: a, label: AREA_LABEL[a], count: data?.areaCounts[a], divider: i === 0 || a === "MODERATION", icon: <Icon className="size-4 text-ink-muted" aria-hidden /> };
               }),
             ]}
           />
@@ -145,14 +164,14 @@ export function AuditTab() {
             label="Who"
             value={f.whoId}
             onChange={(whoId) => patch({ whoId })}
-            trigger={f.whoId ? (person(f.whoId)?.short ?? "Who") : "Who"}
+            trigger={f.whoId ? (whoName(f.whoId) ? shortName(whoName(f.whoId)!, me?.id) : "Who") : "Who"}
             className="w-auto min-w-[90px]"
             menuClassName="w-[270px]"
             align="end"
             searchPlaceholder="Search admins"
             options={[
-              { value: "", label: "Everyone", count: data?.whoCounts[""] },
-              ...people.map((p, i) => ({ value: p.id, label: p.name, description: p.role, count: data?.whoCounts[p.id] ?? 0, divider: i === 0, icon: <Avatar name={p.name} src={p.avatarUrl} className="size-8" /> })),
+              { value: "", label: "Everyone", count: f.whoId ? undefined : data?.total },
+              ...people.map((p, i) => ({ value: p.id, label: p.name, description: p.label, count: counts.get(p.id), divider: i === 0, icon: <Avatar name={p.name} src={p.avatarUrl} className="size-8" /> })),
             ]}
           />
           <OptionPicker
@@ -167,9 +186,13 @@ export function AuditTab() {
           />
         </div>
         <div className="mt-4">
-          <DataTable columns={columns} rows={data?.items ?? []} getRowId={(e) => e.id} isLoading={isPending} minWidth={860} emptyState="Nothing in the log matches." />
+          {error && !data ? (
+            <LoadError error={error} what="the audit log" />
+          ) : (
+            <DataTable columns={columns} rows={data?.items ?? []} getRowId={(e) => e.id} isLoading={isPending} minWidth={960} emptyState="Nothing in the log matches." />
+          )}
         </div>
-        {data && data.totalItems > 0 && (
+        {data && data.total > 0 && (
           <div className="mt-5">
             <TableFooter
               page={data.page}

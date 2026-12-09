@@ -73,4 +73,6 @@ export const useApproveAnon = () => useModerationMutation((ids: string[]) => mod
 export const useRejectAnon = () =>
   useModerationMutation((v: { ids: string[]; reason: AnonRejectReason; note: string }) => moderationService.rejectAnon(v.ids, v.reason, v.note));
 export const useSendAnonResources = () => useModerationMutation((id: string) => moderationService.sendAnonResources(id));
-export const useUnmaskAnon = () => useModerationMutation((v: { id: string; why: string; message: string }) => moderationService.unmaskAnon(v.id, v.why, v.message));
+export const useUnmaskAnon = () => useModerationMutation((v: { id: string; why: string; message: string; mfaToken: string }) =>
+    moderationService.unmaskAnon(v.id, v.why, v.message, v.mfaToken)
+  );

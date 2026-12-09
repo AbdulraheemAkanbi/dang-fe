@@ -239,7 +239,8 @@ export type CrisisActionInput =
   | { action: "resources" }
   | { action: "checked_in" }
   | { action: "escalate"; why: string; message: string }
-  | { action: "unmask"; why: string; message: string };
+  /** `mfaToken` comes from `POST /auth/mfa/verify` just before this call. */
+  | { action: "unmask"; why: string; message: string; mfaToken: string };
 
 /* ---------------- Anonymous queue ---------------- */
 

@@ -29,7 +29,9 @@ import { OptionPicker } from "@/components/ui/option-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { useAdminLogout } from "@/features/auth/hooks/use-auth";
+import { TwoFactorDisable, TwoFactorSetup } from "@/features/auth/components/two-factor";
+import { useAdminLogout, useCurrentAdmin } from "@/features/auth/hooks/use-auth";
+import { canUseMfa, errorMessage } from "@/services";
 import { useUiStore } from "@/stores/ui-store";
 import { ACCOUNT_TIMEZONES } from "../data/mock";
 import {
@@ -37,6 +39,7 @@ import {
   useAccountSummary,
   useChangePassword,
   useInbox,
+  useRequestEmailChange,
   useMarkInboxRead,
   useSignOutOthers,
   useUpdateAccount,
@@ -181,17 +184,27 @@ function AccountForm({ me }: { me: Account }) {
   const [changing, setChanging] = useState(false);
   const others = me.devices.filter((d) => !d.current);
 
+  // A new email needs the password, then only changes once the link sent to it is opened.
+  const [confirmingEmail, setConfirmingEmail] = useState(false);
+
   /** Text fields save on blur or Enter, like Settings › General. Esc puts the old value back. */
   const save = (field: "name" | "email", value: string) => {
     if (value.trim() === me[field]) return;
+    if (field === "email") {
+      if (/^\S+@\S+\.\S+$/.test(value.trim())) setConfirmingEmail(true);
+      return;
+    }
+    if (value.trim().length < 2) {
+      setName(me.name);
+      return;
+    }
     update.mutate(
-      { [field]: value },
+      { name: value },
       {
-        onSuccess: () => toast({ tone: "success", title: field === "name" ? "Name saved" : "Email saved", description: field === "email" ? "We’ll send a confirmation link to the new address." : undefined }),
+        onSuccess: () => toast({ tone: "success", title: "Name saved" }),
         onError: (e) => {
           toast({ tone: "error", title: "Couldn’t save that", description: e instanceof Error ? e.message : "Please try again." });
-          if (field === "name") setName(me.name);
-          else setEmail(me.email);
+          setName(me.name);
         },
       }
     );
@@ -217,8 +230,18 @@ function AccountForm({ me }: { me: Account }) {
           </label>
           <label className="flex flex-col gap-2 text-[13px] font-medium text-ink">
             Email
-            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => save("email", email)} onKeyDown={keys(() => setEmail(me.email))} autoComplete="email" />
+            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => save("email", email)} onKeyDown={keys(() => setEmail(me.email))} autoComplete="email" readOnly={confirmingEmail} />
           </label>
+          {confirmingEmail && (
+            <EmailChangeForm
+              email={email.trim()}
+              onDone={() => {
+                setConfirmingEmail(false);
+                // The address only changes once the link is opened, so show the current one until then.
+                setEmail(me.email);
+              }}
+            />
+          )}
           <div className="flex flex-col gap-2 text-[13px] font-medium text-ink">
             Role
             <div title="Only the owner can change roles" className="flex h-11 items-center justify-between rounded-lg border border-line bg-surface-page px-3 text-sm font-normal text-ink">
@@ -263,13 +286,7 @@ function AccountForm({ me }: { me: Account }) {
           >
             {changing && <PasswordForm onDone={() => setChanging(false)} />}
           </SecurityRow>
-          <SecurityRow
-            icon={ShieldCheck}
-            tone={me.twoFactor ? "success" : "neutral"}
-            title="Two factor"
-            detail={me.twoFactor ? "On, via authenticator app" : "Off"}
-            action={<span className={cn("rounded-md px-2 py-0.5 text-[11px] font-semibold", me.twoFactor ? "bg-success-soft text-success" : "bg-surface-page text-ink-subtle")}>{me.twoFactor ? "ON" : "OFF"}</span>}
-          />
+          <TwoFactorRow />
           <SecurityRow
             icon={Smartphone}
             title={`Signed in on ${me.devices.length} ${me.devices.length === 1 ? "device" : "devices"}`}
@@ -299,6 +316,44 @@ function AccountForm({ me }: { me: Account }) {
   );
 }
 
+/** Two-factor from the signed-in admin (`GET /admin/auth/me`), set up and turned off inline. */
+function TwoFactorRow() {
+  const admin = useCurrentAdmin().data;
+  const [mode, setMode] = useState<"setup" | "disable" | null>(null);
+  const on = admin?.twoFactorEnabled ?? false;
+  const allowed = canUseMfa(admin?.role);
+  return (
+    <SecurityRow
+      icon={ShieldCheck}
+      tone={on ? "success" : "neutral"}
+      title="Two factor"
+      detail={
+        on
+          ? "On, via authenticator app. Asked at sign-in and before unmasking."
+          : allowed
+            ? "Off. Adds a code from an authenticator app at sign-in."
+            : "Not available for your role"
+      }
+      action={
+        mode ? null : on ? (
+          <Button variant="outline" size="sm" onClick={() => setMode("disable")}>
+            Turn off
+          </Button>
+        ) : allowed ? (
+          <Button size="sm" onClick={() => setMode("setup")}>
+            Set up
+          </Button>
+        ) : (
+          <span className="rounded-md bg-surface-page px-2 py-0.5 text-[11px] font-semibold text-ink-subtle">OFF</span>
+        )
+      }
+    >
+      {mode === "setup" && <TwoFactorSetup onDone={() => setMode(null)} />}
+      {mode === "disable" && <TwoFactorDisable onDone={() => setMode(null)} />}
+    </SecurityRow>
+  );
+}
+
 function daysSince(iso: string, now: number) {
   const d = Math.round((now - Date.parse(iso)) / 86_400_000);
   if (d <= 0) return "today";
@@ -320,6 +375,53 @@ function SecurityRow({ icon: Icon, title, detail, action, tone = "neutral", chil
       </div>
       {children}
     </div>
+  );
+}
+
+function EmailChangeForm({ email, onDone }: { email: string; onDone: (sent: boolean) => void }) {
+  const toast = useToastStore((s) => s.push);
+  const request = useRequestEmailChange();
+  const [password, setPassword] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-lg border border-line bg-surface-page p-3 sm:col-span-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        request.mutate(
+          { email, password },
+          {
+            onSuccess: () => {
+              toast({ tone: "success", title: "Check the new inbox", description: `We sent a link to ${email}. Your email changes once you open it.` });
+              onDone(true);
+            },
+          }
+        );
+      }}
+    >
+      <p className="text-xs font-normal leading-5 text-ink-muted">
+        Enter your password to change your email to <span className="font-medium text-ink">{email}</span>. We’ll send a confirmation link there.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="password"
+          aria-label="Current password"
+          placeholder="Current password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          invalid={request.isError}
+          className="min-w-0 flex-1"
+          autoFocus
+        />
+        <Button type="button" variant="outline" size="sm" onClick={() => onDone(false)}>
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" loading={request.isPending} disabled={!password}>
+          Send link
+        </Button>
+      </div>
+      {request.isError && <p className="text-xs text-danger">{errorMessage(request.error)}</p>}
+    </form>
   );
 }
 

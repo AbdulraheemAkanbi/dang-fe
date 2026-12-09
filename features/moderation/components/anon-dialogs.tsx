@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { useSafetySettings } from "@/features/settings/hooks/use-settings";
+import { useCrisisResources } from "@/features/settings/hooks/use-settings";
 import { useToastStore } from "@/stores/toast-store";
 import { REJECT_REASON_LABEL } from "../data/anonymous";
-import { WHY_OPTIONS } from "../data/mock";
+import { UNMASK_MIN_JUSTIFICATION, WHY_OPTIONS } from "../data/mock";
 import { useApproveAnon, useRejectAnon, useSendAnonResources, useUnmaskAnon } from "../hooks/use-moderation";
 import type { AnonPost, AnonRejectReason } from "../types";
 import { ActionDialog, FieldLabel } from "./shared";
+import { useUnmaskGate } from "./unmask-gate";
 
 type Open =
   | { kind: "approve" | "reject"; posts: AnonPost[]; onDone?: () => void }
@@ -28,7 +29,7 @@ export function useAnonActions() {
   const reject = useRejectAnon();
   const resources = useSendAnonResources();
   const unmask = useUnmaskAnon();
-  const lines = useSafetySettings().data?.resources ?? [];
+  const lines = (useCrisisResources().data ?? []).filter((r) => r.isActive);
   const [open, setOpen] = useState<Open | null>(null);
   const [reason, setReason] = useState<AnonRejectReason>("selling");
   const [note, setNote] = useState("");
@@ -37,6 +38,7 @@ export function useAnonActions() {
   const [typed, setTyped] = useState("");
 
   const close = () => setOpen(null);
+  const gate = useUnmaskGate("anon-unmask-code", close);
   const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." });
   const posts = open?.posts ?? [];
   const one = posts.length === 1 ? posts[0] : undefined;
@@ -59,6 +61,7 @@ export function useAnonActions() {
       setWhy(WHY_OPTIONS.unmask[0] ?? "");
       setDecide("");
       setTyped("");
+      gate.reset();
       setOpen({ kind: "unmask", posts: [p] });
     },
   };
@@ -189,14 +192,15 @@ export function useAnonActions() {
         description="The identity is stored apart from the post. This is a deliberate lookup, allowed only where there is an immediate risk to someone’s life."
         confirmLabel="Unmask and open the record"
         confirmVariant="danger"
-        confirmDisabled={decide.trim().length < 10 || typed.trim().toUpperCase() !== "UNMASK"}
-        loading={unmask.isPending}
+        confirmDisabled={decide.trim().length < UNMASK_MIN_JUSTIFICATION || typed.trim().toUpperCase() !== "UNMASK" || !gate.ready}
+        loading={gate.verifying || unmask.isPending}
         className="max-w-[540px]"
         onCancel={close}
         onConfirm={() =>
           one &&
-          unmask.mutate(
-            { id: one.id, why, message: decide.trim() },
+          gate.run((mfaToken) =>
+            unmask.mutate(
+            { id: one.id, why, message: decide.trim(), mfaToken },
             {
               onSuccess: (entry) => {
                 toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${one.id}, written to the action log. Ifedayo has been emailed.` });
@@ -205,6 +209,7 @@ export function useAnonActions() {
               },
               onError: fail,
             }
+            )
           )
         }
       >
@@ -223,11 +228,13 @@ export function useAnonActions() {
         <div>
           <FieldLabel htmlFor="anon-unmask-decide">What made you decide</FieldLabel>
           <Input id="anon-unmask-decide" value={decide} placeholder="Required. Written into the log next to your name." onChange={(e) => setDecide(e.target.value)} />
+          {decide.trim().length > 0 && decide.trim().length < UNMASK_MIN_JUSTIFICATION && <p className="mt-1 text-xs text-ink-subtle">A little more, so whoever reads the log later understands why.</p>}
         </div>
         <div>
           <FieldLabel htmlFor="anon-unmask-type">Type UNMASK to confirm</FieldLabel>
           <Input id="anon-unmask-type" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} className="font-medium uppercase tracking-widest" />
         </div>
+        {gate.field}
       </ActionDialog>
     </>
   );

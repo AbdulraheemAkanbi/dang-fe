@@ -5,8 +5,8 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
-import { person, ROLE_LABEL } from "../data/mock";
-import type { AdminRole } from "../types";
+import type { StaffPerson, StaffRole } from "@/services";
+import { ROLE_NAME } from "../roles";
 
 const TZ = "Africa/Lagos";
 
@@ -67,25 +67,38 @@ export function SettingRow({ label, hint, htmlFor, children }: { label: string; 
   );
 }
 
-const ROLE_TONE: Record<AdminRole, string> = {
-  owner: "bg-brand-50 text-brand-500",
-  admin: "bg-brand-50 text-brand-700",
-  moderator: "bg-blue-50 text-blue-600",
-  editor: "border border-line bg-surface-page text-ink-muted",
+const ROLE_TONE: Record<StaffRole, string> = {
+  SUPER_ADMIN: "bg-brand-50 text-brand-500",
+  ADMIN: "bg-brand-50 text-brand-700",
+  MODERATOR: "bg-blue-50 text-blue-600",
+  EDITOR: "border border-line bg-surface-page text-ink-muted",
+  OTHER: "border border-line bg-surface-page text-ink-muted",
 };
 
-export function RoleBadge({ role }: { role: AdminRole }) {
-  return <Badge className={cn("px-2 py-0.5", ROLE_TONE[role])}>{ROLE_LABEL[role]}</Badge>;
+export function RoleBadge({ role }: { role: StaffRole }) {
+  return <Badge className={cn("px-2 py-0.5", ROLE_TONE[role])}>{role === "OTHER" ? "Staff" : ROLE_NAME[role]}</Badge>;
 }
 
-export function PersonChip({ id, empty = "—" }: { id: string | null | undefined; empty?: string }) {
-  const p = person(id);
-  if (!p) return <span className="text-ink-subtle">{empty}</span>;
+/** First name, or "You" for the signed-in admin. */
+export const shortName = (p: Pick<StaffPerson, "id" | "name">, meId?: string) => (p.id === meId ? "You" : (p.name.split(" ")[0] ?? p.name));
+
+export function PersonChip({ person, meId, empty = "—" }: { person: StaffPerson | null | undefined; meId?: string; empty?: string }) {
+  if (!person) return <span className="text-ink-subtle">{empty}</span>;
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap font-medium text-ink">
-      <Avatar name={p.name} src={p.avatarUrl} className="size-7" />
-      {p.short}
+      <Avatar name={person.name} src={person.avatarUrl} className="size-7" />
+      {shortName(person, meId)}
     </span>
+  );
+}
+
+/** Error card for a Settings section that failed to load (often a role without access). */
+export function LoadError({ error, what }: { error: unknown; what: string }) {
+  const status = (error as { status?: number } | null)?.status;
+  return (
+    <Card className="p-10 text-center text-sm text-ink-muted">
+      {status === 403 ? `Your role can’t see ${what}. Ask the Owner or an Admin.` : error instanceof Error ? error.message : `Couldn’t load ${what}.`}
+    </Card>
   );
 }
 

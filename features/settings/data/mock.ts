@@ -1,5 +1,5 @@
 import { CURRENT_ADMIN } from "@/config/current-admin";
-import type { AdminRole, AdminUser, AuditArea, AuditEntry, AuditIcon, AuditSection, DeletionRequest, GeneralSettings, Invite, SafetySettings } from "../types";
+import type { AdminRole, AdminUser, AuditArea, AuditEntry, AuditIcon, AuditSection, DeletionRequest, GeneralSettings, Invite, SafetySettings } from "./mock-types";
 
 const DAY = 86_400_000;
 const NOW = Date.now();

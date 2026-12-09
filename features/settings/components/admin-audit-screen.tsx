@@ -15,14 +15,13 @@ import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { settingsService } from "../api/settings.service";
-import { ME_ID, SECTION_LABEL } from "../data/mock";
-import { useAdminAudit } from "../hooks/use-settings";
-import type { AdminAuditFilters, AuditEntry, AuditSection } from "../types";
-import { AuditEntryDrawer, AuditTile, auditCsv, downloadCsv } from "./audit-shared";
+import { useCurrentAdmin } from "@/features/auth/hooks/use-auth";
+import { AUDIT_AREAS, errorMessage, settingsService, type AuditEntry, type SettingsAdmin } from "@/services";
+import { useAdminAudit, useAdmins } from "../hooks/use-settings";
+import { AREA_LABEL, rangeFrom } from "../roles";
+import type { AdminAuditFilters } from "../types";
+import { AuditEntryDrawer, AuditTile, saveFile } from "./audit-shared";
 import { auditWhen, dateLong, lastActive, RoleBadge } from "./shared";
-
-const SECTIONS: AuditSection[] = ["general", "safety", "admins", "data", "directory"];
 const RANGE_LABEL: Record<AdminAuditFilters["range"], string> = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days", all: "All time" };
 const icon = (Icon: typeof Eye) => <Icon className="size-4" aria-hidden />;
 
@@ -39,8 +38,10 @@ export function AdminAuditScreen({ id }: { id: string }) {
   const toast = useToastStore((s) => s.push);
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
-  const [f, setF] = useState<Omit<AdminAuditFilters, "search">>({ section: "all", range: "all", page: 1, pageSize: 10 });
-  const { data, isPending, isError } = useAdminAudit(id, { ...f, search: debounced });
+  const [f, setF] = useState<Omit<AdminAuditFilters, "search">>({ area: "all", range: "all", page: 1, pageSize: 10 });
+  const { data, isPending, isError, error } = useAdminAudit(id, { ...f, search: debounced });
+  const me = useCurrentAdmin().data;
+  const team = useAdmins("", "").data?.active;
   const [open, setOpen] = useState<AuditEntry | null>(null);
   const [exporting, setExporting] = useState(false);
   const patch = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));
@@ -49,7 +50,11 @@ export function AdminAuditScreen({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <Back />
-        <Card className="p-10 text-center text-sm text-ink-muted">This admin doesn’t exist or was removed. Their entries are still in the full audit log.</Card>
+        <Card className="p-10 text-center text-sm text-ink-muted">
+          {(error as { status?: number } | null)?.status === 404
+            ? "This admin doesn’t exist or was removed. Their entries are still in the full audit log."
+            : errorMessage(error, "Couldn’t load this admin’s entries.")}
+        </Card>
       </div>
     );
   if (isPending || !data)
@@ -62,11 +67,15 @@ export function AdminAuditScreen({ id }: { id: string }) {
       </div>
     );
 
-  const { admin, stats, now } = data;
-  const isMe = admin.id === ME_ID;
+  const { stats, now, entries } = data;
+  // The API may leave the admin out; fall back to the team list, then to who wrote the entries.
+  const actor = entries.items[0]?.actor;
+  const admin: SettingsAdmin = data.admin ??
+    team?.find((a) => a.id === id) ?? { id, name: actor?.name ?? "This admin", email: actor?.email ?? "", avatarUrl: actor?.avatarUrl, role: actor?.role ?? "OTHER", lastActiveAt: null, addedBy: null };
+  const isMe = admin.id === me?.id;
   const first = isMe ? "You" : (admin.name.split(" ")[0] ?? admin.name);
   const possessive = isMe ? "your" : `${first}’s`;
-  const filtering = Boolean(debounced) || f.section !== "all" || f.range !== "all";
+  const filtering = Boolean(debounced) || f.area !== "all" || f.range !== "all";
 
   const columns: DataTableColumn<AuditEntry>[] = [
     {
@@ -76,7 +85,7 @@ export function AdminAuditScreen({ id }: { id: string }) {
         <button type="button" onClick={() => setOpen(e)} className="flex min-w-0 items-center gap-4 py-1 text-left">
           <AuditTile e={e} size="lg" />
           <span className="min-w-0">
-            <span className={cn("block font-medium hover:underline", e.danger ? "text-danger" : "text-ink")}>{e.title}</span>
+            <span className={cn("block font-medium hover:underline", e.sensitive ? "text-danger" : "text-ink")}>{e.title}</span>
             <span className="mt-0.5 block max-w-[560px] truncate text-[13px] text-ink-subtle">{e.change}</span>
           </span>
         </button>
@@ -87,8 +96,8 @@ export function AdminAuditScreen({ id }: { id: string }) {
       header: "Area",
       headerClassName: "w-[170px]",
       cell: (e) => (
-        <span className={cn("inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] font-medium", e.danger ? "bg-danger-soft text-danger" : "bg-surface-page text-ink-muted")}>
-          {SECTION_LABEL[e.section]}
+        <span className={cn("inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] font-medium", e.sensitive ? "bg-danger-soft text-danger" : "bg-surface-page text-ink-muted")}>
+          {AREA_LABEL[e.area]}
         </span>
       ),
     },
@@ -124,7 +133,8 @@ export function AdminAuditScreen({ id }: { id: string }) {
     [stats.total, "Entries all time", false],
     [stats.last30, "In the last 30 days", false],
     [stats.sensitive, "Marked sensitive", false],
-    [stats.unmasks, "Unmask events", stats.unmasks > 0],
+    // The API only counts unmasks for the Owner.
+    ...(admin.role === "SUPER_ADMIN" ? [[stats.unmasks, "Unmask events", stats.unmasks > 0] as [number, string, boolean]] : []),
   ];
 
   return (
@@ -133,7 +143,7 @@ export function AdminAuditScreen({ id }: { id: string }) {
       <div>
         <h1 className="font-heading text-[30px] font-medium">{isMe ? "Everything you have changed" : `Everything ${first} has changed`}</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Every settings change, invite, export and deletion under {isMe ? "your" : `${possessive}`} name. Permanent and not editable.
+          Everything done under {isMe ? "your" : `${possessive}`} name, in every area. Permanent and not editable.
         </p>
       </div>
 
@@ -149,7 +159,9 @@ export function AdminAuditScreen({ id }: { id: string }) {
                 </span>
               </div>
               <p className="mt-1 text-sm text-ink-muted">
-                {admin.email} · joined {dateLong(admin.joinedAt)} · last active {lastActive(admin.lastActiveAt, now).toLowerCase()}
+                {[admin.email, admin.joinedAt && `joined ${dateLong(admin.joinedAt)}`, data.admin || team?.some((a) => a.id === id) ? `last active ${lastActive(admin.lastActiveAt, now).toLowerCase()}` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
             </div>
           </div>
@@ -160,9 +172,16 @@ export function AdminAuditScreen({ id }: { id: string }) {
             onClick={async () => {
               setExporting(true);
               try {
-                const rows = await settingsService.allAdminAudit(admin.id, { ...f, search: debounced });
-                downloadCsv(`audit-${admin.name.toLowerCase().replace(/\W+/g, "-")}-${new Date().toISOString().slice(0, 10)}.csv`, auditCsv(rows));
-                toast({ tone: "success", icon: Download, title: `${isMe ? "Your" : possessive[0]!.toUpperCase() + possessive.slice(1)} entries exported`, description: `${rows.length} ${rows.length === 1 ? "entry" : "entries"}${filtering ? ", with your filters" : ""}` });
+                const file = await settingsService.exportAuditLog({
+                  adminId: admin.id,
+                  q: debounced.trim() || undefined,
+                  area: f.area === "all" ? undefined : f.area,
+                  from: rangeFrom(f.range, Date.now()),
+                });
+                saveFile(file, `audit-${admin.name.toLowerCase().replace(/\W+/g, "-")}-${new Date().toISOString().slice(0, 10)}.csv`);
+                toast({ tone: "success", icon: Download, title: `${isMe ? "Your" : possessive[0]!.toUpperCase() + possessive.slice(1)} entries exported`, description: filtering ? "With your filters" : "Up to 10,000 entries" });
+              } catch (e) {
+                toast({ tone: "error", title: "Couldn’t export the entries", description: errorMessage(e) });
               } finally {
                 setExporting(false);
               }
@@ -171,7 +190,7 @@ export function AdminAuditScreen({ id }: { id: string }) {
             {isMe ? "Export your entries" : `Export ${possessive} entries`}
           </Button>
         </div>
-        <dl className="mt-7 grid grid-cols-2 gap-y-5 md:grid-cols-4">
+        <dl className={cn("mt-7 grid grid-cols-2 gap-y-5", kpis.length === 4 ? "md:grid-cols-4" : "md:grid-cols-3")}>
           {kpis.map(([value, label, alarm], i) => (
             <div key={label} className={cn("md:pl-7", i > 0 && "md:border-l md:border-line", i === 0 && "md:pl-0")}>
               <dd className={cn("font-heading text-[28px] font-medium", alarm ? "text-danger" : "text-ink")}>{value}</dd>
@@ -196,15 +215,16 @@ export function AdminAuditScreen({ id }: { id: string }) {
           />
           <OptionPicker
             label="Area"
-            value={f.section}
-            onChange={(section) => patch({ section })}
-            trigger={f.section === "all" ? "Area" : SECTION_LABEL[f.section]}
+            value={f.area}
+            onChange={(area) => patch({ area })}
+            trigger={f.area === "all" ? "Area" : AREA_LABEL[f.area]}
+            searchPlaceholder="Search areas"
             className="w-auto min-w-[100px]"
             menuClassName="w-[230px]"
             align="end"
             options={[
-              { value: "all", label: "Every area", count: data.sectionCounts.all },
-              ...SECTIONS.map((s, i) => ({ value: s, label: SECTION_LABEL[s], count: data.sectionCounts[s], divider: i === 0 })),
+              { value: "all", label: "Every area", count: f.area === "all" ? entries.total : undefined },
+              ...AUDIT_AREAS.map((a, i) => ({ value: a, label: AREA_LABEL[a], count: entries.areaCounts[a], divider: i === 0 })),
             ]}
           />
           <OptionPicker
@@ -220,17 +240,17 @@ export function AdminAuditScreen({ id }: { id: string }) {
         </div>
         <DataTable
           columns={columns}
-          rows={data.items}
+          rows={entries.items}
           getRowId={(e) => e.id}
           minWidth={820}
           emptyState={filtering ? "None of these entries match." : `${isMe ? "You haven’t" : `${first} hasn’t`} changed anything yet.`}
         />
-        {data.totalItems > 0 && (
+        {entries.total > 0 && (
           <div className="p-5">
             <TableFooter
-              page={data.page}
-              totalPages={data.totalPages}
-              pageSize={data.pageSize}
+              page={entries.page}
+              totalPages={entries.totalPages}
+              pageSize={entries.pageSize}
               onPageChange={(page) => setF((x) => ({ ...x, page }))}
               onPageSizeChange={(pageSize) => patch({ pageSize })}
             />

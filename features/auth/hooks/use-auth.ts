@@ -57,11 +57,13 @@ export function useVerifyLoginCode() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (v: { challengeToken: string; code: string; remember: boolean }) =>
-      adminAuthService.verifyCode({ challengeToken: v.challengeToken, code: v.code }),
+      adminAuthService.verifyCode({ challengeToken: v.challengeToken, code: v.code, rememberMe: v.remember }),
     onSuccess: (res, v) => {
       // Nothing cached from a previous admin should survive into this session.
       queryClient.clear();
-      tokenStore.set({ accessToken: res.accessToken, refreshToken: res.refreshToken }, v.remember ? "local" : "session");
+      // The API decides how long the session lives; keep the tokens to match.
+      const persistent = res.persistent ?? v.remember;
+      tokenStore.set({ accessToken: res.accessToken, refreshToken: res.refreshToken }, persistent ? "local" : "session");
       queryClient.setQueryData(authKeys.me(), toCurrentAdmin(res.user));
       void queryClient.invalidateQueries({ queryKey: authKeys.me() });
     },
@@ -92,4 +94,40 @@ export function useRequestPasswordReset() {
 
 export function useResetPassword() {
   return useMutation({ mutationFn: (input: ResetPasswordInput) => authService.resetPassword(input) });
+}
+
+/* ---------- Two-factor (authenticator app) ---------- */
+
+/** Keeps the cached signed-in admin's two-factor flag in step with the API. */
+function useSetTwoFactor() {
+  const queryClient = useQueryClient();
+  return (enabled: boolean) => {
+    queryClient.setQueryData<CurrentAdmin>(authKeys.me(), (me) => (me ? { ...me, twoFactorEnabled: enabled } : me));
+    void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+  };
+}
+
+/** Step 1 of turning two-factor on: checks the password, returns the secret and the QR code's URI. */
+export function useSetupMfa() {
+  return useMutation({ mutationFn: (currentPassword: string) => authService.setupMfa(currentPassword) });
+}
+
+/** Step 2: the first code from the app turns two-factor on. */
+export function useEnableMfa() {
+  const setTwoFactor = useSetTwoFactor();
+  return useMutation({ mutationFn: (totp: string) => authService.enableMfa(totp), onSuccess: setTwoFactor });
+}
+
+/** Turning it off needs a current code, so a stolen session alone can't remove it. */
+export function useDisableMfa() {
+  const setTwoFactor = useSetTwoFactor();
+  return useMutation({ mutationFn: (totp: string) => authService.disableMfa(totp), onSuccess: setTwoFactor });
+}
+
+/**
+ * Step-up check before a sensitive action (e.g. unmasking): trades a current code for a
+ * short-lived `mfaToken`. Get a fresh one per action; never store it.
+ */
+export function useVerifyMfa() {
+  return useMutation({ mutationFn: (totp: string) => authService.verifyMfa(totp) });
 }

@@ -54,6 +54,8 @@ export const authResponseSchema = z.object({
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
   user: userSchema,
+  /** false when "Remember me" was off: a short session (12 hours) that should end with the tab. */
+  persistent: z.boolean().optional(),
 });
 export type AuthResponse = z.infer<typeof authResponseSchema>;
 
@@ -81,6 +83,8 @@ export interface VerifyLoginInput {
   challengeToken: string;
   /** Six-digit code emailed to the admin. */
   code: string;
+  /** true: a normal session (refresh tokens last days). false: 12 hours since the last refresh. */
+  rememberMe: boolean;
 }
 
 export interface AdminLogoutInput {
@@ -152,6 +156,10 @@ export const mfaSetupSchema = z.object({
   otpauthUrl: z.string(),
 });
 export type MfaSetup = z.infer<typeof mfaSetupSchema>;
+
+/** Only these roles can turn on two-factor (`/auth/mfa/*` is Admin/Super Admin). */
+export const MFA_ROLES: readonly StaffRole[] = ["SUPER_ADMIN", "ADMIN"];
+export const canUseMfa = (role: StaffRole | undefined): boolean => !!role && MFA_ROLES.includes(role);
 
 export const mfaStatusSchema = z.object({ enabled: z.boolean() });
 export const mfaTokenSchema = z.object({ mfaToken: z.string() });

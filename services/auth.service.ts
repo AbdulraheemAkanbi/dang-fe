@@ -26,6 +26,19 @@ export const authService = {
     return http.patch("/auth/password", { body: input });
   },
 
+  /**
+   * Admins get a confirmation link at the new address; the email only changes once it is opened
+   * (`POST /auth/email/confirm-change`). Needs the current password.
+   */
+  async requestEmailChange(newEmail: string, currentPassword: string): Promise<void> {
+    await http.post("/auth/email/change", { body: { newEmail, currentPassword } });
+  },
+
+  /** `PATCH /users/me/profile`: the fields an admin edits about themself. */
+  async updateMyProfile(patch: { displayName?: string; timezone?: string }): Promise<void> {
+    await http.patch("/users/me/profile", { body: patch });
+  },
+
   /** Starts two-factor setup: a secret and an otpauth URI for the QR code. */
   setupMfa(currentPassword: string): Promise<MfaSetup> {
     return http.post("/auth/mfa/setup", { body: { currentPassword }, schema: mfaSetupSchema });

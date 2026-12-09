@@ -11,12 +11,18 @@ import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useToastStore } from "@/stores/toast-store";
-import { OPENING_TABS, TIMEZONES } from "../data/mock";
+import { errorMessage, type HomeTab, type UpdateGeneralInput } from "@/services";
+import { TIMEZONES } from "../data/mock";
 import { useGeneralSettings, useUpdateGeneral } from "../hooks/use-settings";
-import type { GeneralSettings } from "../types";
-import { dateLong, SettingRow, SettingsCard } from "./shared";
+import { dateLong, LoadError, SettingRow, SettingsCard } from "./shared";
 
-type TextKey = "communityName" | "description" | "supportEmail";
+const OPENING_TABS: ReadonlyArray<{ value: HomeTab; label: string; description: string }> = [
+  { value: "HUB", label: "Dang Hub", description: "Founder content and the daily check in" },
+  { value: "FOR_YOU", label: "For you", description: "A picked feed" },
+  { value: "FOLLOWING", label: "Following", description: "Only people she follows" },
+];
+
+type TextKey = "communityName" | "tagline" | "supportEmail";
 
 /** Text setting that saves when you leave the field (or press Enter). */
 function TextSetting({ field, value, type = "text", onSave }: { field: TextKey; value: string; type?: string; onSave: (key: TextKey, v: string) => Promise<string | null> }) {
@@ -54,12 +60,13 @@ function TextSetting({ field, value, type = "text", onSave }: { field: TextKey; 
 
 export function GeneralTab() {
   const toast = useToastStore((s) => s.push);
-  const { data } = useGeneralSettings();
+  const { data, error } = useGeneralSettings();
   const update = useUpdateGeneral();
   const [editing, setEditing] = useState<"welcome" | "guidelines" | null>(null);
   const [welcome, setWelcome] = useState("");
   const [guidelines, setGuidelines] = useState("");
 
+  if (error && !data) return <LoadError error={error} what="the general settings" />;
   if (!data)
     return (
       <div className="space-y-6">
@@ -68,19 +75,19 @@ export function GeneralTab() {
       </div>
     );
 
-  const save = async (patch: Partial<GeneralSettings>, what: string): Promise<string | null> => {
+  const save = async (patch: UpdateGeneralInput, what: string): Promise<string | null> => {
     try {
       await update.mutateAsync(patch);
       toast({ tone: "success", title: "Saved", description: `${what} updated. It is in the audit log.` });
       return null;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Couldn’t save that.";
+      const msg = errorMessage(e, "Couldn’t save that.");
       toast({ tone: "error", title: "Not saved", description: msg });
       return msg;
     }
   };
-  const tz = TIMEZONES.find((t) => t.value === data.timezone);
-  const LABEL: Record<TextKey, string> = { communityName: "Community name", description: "One line description", supportEmail: "Support email" };
+  const tz = TIMEZONES.find((t) => t.value === data.homeTimezone);
+  const LABEL: Record<TextKey, string> = { communityName: "Community name", tagline: "One line description", supportEmail: "Support email" };
   const saveText = (key: TextKey, v: string) => save({ [key]: v }, LABEL[key]);
 
   return (
@@ -89,8 +96,8 @@ export function GeneralTab() {
         <SettingRow label="Community name" hint="Shown in the app header and on every email" htmlFor="set-communityName">
           <TextSetting key={data.communityName} field="communityName" value={data.communityName} onSave={saveText} />
         </SettingRow>
-        <SettingRow label="One line description" hint="Under the name on the sign up screen" htmlFor="set-description">
-          <TextSetting key={data.description} field="description" value={data.description} onSave={saveText} />
+        <SettingRow label="One line description" hint="Under the name on the sign up screen" htmlFor="set-tagline">
+          <TextSetting key={data.tagline} field="tagline" value={data.tagline} onSave={saveText} />
         </SettingRow>
         <SettingRow label="Support email" hint="Where Contact support lands when nobody is in the queue" htmlFor="set-supportEmail">
           <TextSetting key={data.supportEmail} field="supportEmail" type="email" value={data.supportEmail} onSave={saveText} />
@@ -99,9 +106,9 @@ export function GeneralTab() {
           <div className="w-full sm:w-[340px]">
             <OptionPicker
               label="Home time zone"
-              value={data.timezone}
-              onChange={(timezone) => void save({ timezone }, "Home time zone")}
-              trigger={tz ? `${tz.label}, ${tz.offset}` : data.timezone}
+              value={data.homeTimezone}
+              onChange={(homeTimezone) => void save({ homeTimezone }, "Home time zone")}
+              trigger={tz ? `${tz.label}, ${tz.offset}` : data.homeTimezone}
               menuClassName="w-[300px]"
               align="end"
               searchPlaceholder="Search time zones"
@@ -116,8 +123,8 @@ export function GeneralTab() {
           <div className="w-full sm:w-[340px]">
             <OptionPicker
               label="Opening tab"
-              value={data.openingTab}
-              onChange={(openingTab) => void save({ openingTab }, "Opening tab")}
+              value={data.defaultHomeTab}
+              onChange={(defaultHomeTab) => void save({ defaultHomeTab }, "Opening tab")}
               menuClassName="w-[300px]"
               align="end"
               options={OPENING_TABS.map((t) => ({ value: t.value, label: t.label, description: t.description }))}
@@ -138,9 +145,9 @@ export function GeneralTab() {
         <SettingRow label="Show the tooltips tour" hint="The three tooltips on first open">
           <Switch
             aria-label="Show the tooltips tour"
-            checked={data.tooltips}
+            checked={data.tooltipsTourEnabled}
             disabled={update.isPending}
-            onChange={(e) => void save({ tooltips: e.target.checked }, "Tooltips tour")}
+            onChange={(e) => void save({ tooltipsTourEnabled: e.target.checked }, "Tooltips tour")}
             className="h-7 w-12 [&>input:checked~span:last-child]:translate-x-5 [&>span:last-child]:size-6"
           />
         </SettingRow>
@@ -153,7 +160,9 @@ export function GeneralTab() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">DANG Community Guidelines</p>
               <p className="text-xs text-ink-subtle">
-                Last updated {dateLong(data.guidelinesUpdatedAt)} by {data.guidelinesUpdatedBy} · members accepted at sign up
+                {data.guidelinesUpdatedAt
+                  ? `Last updated ${dateLong(data.guidelinesUpdatedAt)}${data.guidelinesUpdatedBy ? ` by ${data.guidelinesUpdatedBy.name}` : ""} · members accepted at sign up`
+                  : "Members accepted these at sign up"}
               </p>
             </div>
             <Button

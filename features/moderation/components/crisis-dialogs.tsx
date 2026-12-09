@@ -6,12 +6,13 @@ import { useState } from "react";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { useSafetySettings } from "@/features/settings/hooks/use-settings";
+import { useCrisisResources } from "@/features/settings/hooks/use-settings";
 import { useToastStore } from "@/stores/toast-store";
-import { ME_ID, WHY_OPTIONS } from "../data/mock";
+import { ME_ID, UNMASK_MIN_JUSTIFICATION, WHY_OPTIONS } from "../data/mock";
 import { useActOnSignal, useAssignSignal } from "../hooks/use-moderation";
 import type { CrisisSignal } from "../types";
 import { ActionDialog, FieldLabel, timeAgo } from "./shared";
+import { useUnmaskGate } from "./unmask-gate";
 
 const CHECKIN =
   "Hi. Somebody from the DANG team read your post in Confessions and wanted you to know it was heard. You do not have to reply. If you ever want to talk to somebody, here is where you can.";
@@ -28,9 +29,10 @@ export function useCrisisActions() {
   const [attach, setAttach] = useState(true);
   const [typed, setTyped] = useState("");
   const router = useRouter();
+  const gate = useUnmaskGate("crisis-unmask-code", () => setOpen(null));
   // The lines are kept in Settings › Safety so they are updated in one place.
-  const safety = useSafetySettings();
-  const resources = safety.data?.resources ?? [];
+  const safety = useCrisisResources();
+  const resources = (safety.data ?? []).filter((r) => r.isActive);
 
   const start = (kind: Kind, signal: CrisisSignal, now: number) => {
     setOpen({ kind, signal, now });
@@ -45,6 +47,7 @@ export function useCrisisActions() {
       setWhy(WHY_OPTIONS.unmask[0] ?? "");
       setMessage("");
       setTyped("");
+      gate.reset();
     }
   };
   const close = () => setOpen(null);
@@ -155,14 +158,17 @@ export function useCrisisActions() {
         description="Anonymous posts are stored with the identity kept apart from the post. This is a deliberate lookup, allowed only where there is a credible risk to someone’s life."
         confirmLabel="Unmask and open the record"
         confirmVariant="danger"
-        confirmDisabled={message.trim().length < 10 || typed.trim().toUpperCase() !== "UNMASK"}
+        confirmDisabled={message.trim().length < UNMASK_MIN_JUSTIFICATION || typed.trim().toUpperCase() !== "UNMASK" || !gate.ready}
+        loading={gate.verifying || act.isPending}
         className="max-w-[540px]"
         onConfirm={() =>
-          run({ action: "unmask", why, message: message.trim() }, (entryId) => {
-            toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${s?.id}, written to the action log` });
-            // "Open the record": the permanent log entry, which is where the identity lookup is recorded.
-            router.push(`/community/moderation/log?entry=${entryId}`);
-          })
+          gate.run((mfaToken) =>
+            run({ action: "unmask", why, message: message.trim(), mfaToken }, (entryId) => {
+              toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${s?.id}, written to the action log` });
+              // "Open the record": the permanent log entry, which is where the identity lookup is recorded.
+              router.push(`/community/moderation/log?entry=${entryId}`);
+            })
+          )
         }
       >
         <div role="alert" className="flex gap-3 rounded-lg border border-danger/20 bg-danger-soft p-3.5 text-danger">
@@ -180,12 +186,13 @@ export function useCrisisActions() {
         <div>
           <FieldLabel htmlFor="crisis-decide">What made you decide</FieldLabel>
           <Input id="crisis-decide" required value={message} placeholder="Required. Written into the log next to your name." onChange={(e) => setMessage(e.target.value)} />
-          {message.trim().length > 0 && message.trim().length < 10 && <p className="mt-1 text-xs text-ink-subtle">A little more, so whoever reads the log later understands why.</p>}
+          {message.trim().length > 0 && message.trim().length < UNMASK_MIN_JUSTIFICATION && <p className="mt-1 text-xs text-ink-subtle">A little more, so whoever reads the log later understands why.</p>}
         </div>
         <div>
           <FieldLabel htmlFor="crisis-unmask-confirm">Type UNMASK to confirm</FieldLabel>
           <Input id="crisis-unmask-confirm" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} className="font-medium uppercase tracking-widest" />
         </div>
+        {gate.field}
       </ActionDialog>
     </>
   );
