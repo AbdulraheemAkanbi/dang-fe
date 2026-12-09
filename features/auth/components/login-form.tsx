@@ -20,7 +20,7 @@ import { AuthCard, AuthError } from "./auth-shell";
 const NEEDS_TOTP = /totp|two-factor|two factor|authenticator|mfa/i;
 
 /** Sign-in step 1. Step 2 (the emailed code) is /two-step. */
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, passwordChanged }: { next?: string; passwordChanged?: boolean }) {
   const router = useRouter();
   const login = useAdminLogin();
   const startChallenge = useAuthFlowStore((s) => s.startChallenge);
@@ -63,6 +63,11 @@ export function LoginForm({ next }: { next?: string }) {
   return (
     <AuthCard title="Sign In" description="Please enter below details to access the dashboard">
       <form onSubmit={submit} noValidate className="space-y-5">
+        {passwordChanged && (
+          <p role="status" className="rounded-lg bg-success-soft px-3 py-2 text-xs text-success">
+            Password changed. You’ve been signed out everywhere; sign in with your new password.
+          </p>
+        )}
         <FormField label="Email Address" error={errors.email?.message}>
           {(control) => <EmailInput {...control} {...register("email")} />}
         </FormField>

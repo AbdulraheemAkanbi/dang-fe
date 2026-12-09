@@ -3,9 +3,10 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 /**
- * Carries the sign-in challenge between the password and code screens, and the email between
- * "Forgot password" and "Check your email". Kept in sessionStorage so a reload (or a dev Fast
- * Refresh) doesn't lose it; it never goes in the URL and is cleared once signed in.
+ * Carries the sign-in challenge between the password and code screens, and the email and
+ * checked code through "Forgot password" → code → new password. The challenge and email are
+ * kept in sessionStorage so a reload (or a dev Fast Refresh) doesn't lose them; the reset code
+ * stays in memory only. Nothing goes in the URL, and it is cleared once done.
  */
 interface SignInChallenge {
   challengeToken: string;
@@ -21,10 +22,13 @@ interface SignInChallenge {
 interface AuthFlowState {
   challenge: SignInChallenge | null;
   resetEmail: string | null;
+  /** The emailed reset code once `/reset/check` accepted it. Memory only. */
+  resetCode: string | null;
   startChallenge: (challenge: SignInChallenge) => void;
   /** A resent code can come with a new challenge token. */
   replaceChallengeToken: (challengeToken: string) => void;
   setResetEmail: (email: string) => void;
+  setResetCode: (code: string) => void;
   clear: () => void;
 }
 
@@ -35,10 +39,12 @@ export const useAuthFlowStore = create<AuthFlowState>()(
     (set) => ({
       challenge: null,
       resetEmail: null,
+      resetCode: null,
       startChallenge: (challenge) => set({ challenge }),
       replaceChallengeToken: (challengeToken) => set((s) => (s.challenge ? { challenge: { ...s.challenge, challengeToken } } : s)),
-      setResetEmail: (resetEmail) => set({ resetEmail }),
-      clear: () => set({ challenge: null, resetEmail: null }),
+      setResetEmail: (resetEmail) => set({ resetEmail, resetCode: null }),
+      setResetCode: (resetCode) => set({ resetCode }),
+      clear: () => set({ challenge: null, resetEmail: null, resetCode: null }),
     }),
     {
       name: "dang.auth-flow",

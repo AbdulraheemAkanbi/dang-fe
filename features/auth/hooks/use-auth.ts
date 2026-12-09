@@ -8,6 +8,7 @@ import {
   type AdminLoginInput,
   type ApiUser,
   type CurrentAdmin,
+  type ResetCodeInput,
   type ResetPasswordInput,
 } from "@/services";
 
@@ -41,6 +42,8 @@ const toCurrentAdmin = (user: ApiUser): CurrentAdmin => ({
   name: user.profile?.displayName ?? user.email.split("@")[0] ?? user.email,
   avatarUrl: user.profile?.avatarUrl ?? undefined,
   twoFactorEnabled: user.twoFactorEnabled,
+  mustChangePassword: user.mustChangePassword ?? false,
+  timezone: user.profile?.timezone ?? undefined,
 });
 
 /** Step 1: email + password (+ authenticator code when two-factor is on). */
@@ -92,6 +95,27 @@ export function useRequestPasswordReset() {
   return useMutation({ mutationFn: (email: string) => authService.requestPasswordReset(email) });
 }
 
+/** Checks the emailed reset code before showing the new-password screen. */
+export function useCheckResetCode() {
+  return useMutation({ mutationFn: (input: ResetCodeInput) => authService.checkResetCode(input) });
+}
+
+/**
+ * `PATCH /auth/password`. The API signs the account out everywhere afterwards, this device
+ * included, so the local session is cleared too and the caller sends her back to sign-in.
+ * Used for the temporary password after an invite and for changing it from the profile.
+ */
+export function useChangePasswordAndSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { currentPassword: string; newPassword: string }) => authService.changePassword(v),
+    onSuccess: () => {
+      tokenStore.clear();
+      queryClient.clear();
+    },
+  });
+}
+
 export function useResetPassword() {
   return useMutation({ mutationFn: (input: ResetPasswordInput) => authService.resetPassword(input) });
 }
@@ -130,31 +154,4 @@ export function useDisableMfa() {
  */
 export function useVerifyMfa() {
   return useMutation({ mutationFn: (totp: string) => authService.verifyMfa(totp) });
-}
-
-/* ---------- Accepting an admin invite ---------- */
-
-export type AcceptInviteInput =
-  | { mode: "sign-in"; inviteToken: string; email: string; password: string; totp?: string }
-  | { mode: "create"; inviteToken: string; email: string; password: string; displayName: string };
-
-/**
- * Admin sign-in refuses anyone who isn't staff yet, so the invite is accepted with a member
- * session: sign in (or create the account), accept, then end that session. The member tokens
- * never reach the token store; the new admin signs in properly afterwards.
- */
-export function useAcceptInvite() {
-  return useMutation({
-    mutationFn: async (input: AcceptInviteInput) => {
-      const { accessToken } =
-        input.mode === "sign-in"
-          ? await authService.memberSignIn({ email: input.email, password: input.password, totp: input.totp })
-          : await authService.memberRegister({ email: input.email, password: input.password, displayName: input.displayName });
-      try {
-        await authService.acceptAdminInvite(input.inviteToken, accessToken);
-      } finally {
-        await authService.memberSignOut(accessToken).catch(() => undefined);
-      }
-    },
-  });
 }

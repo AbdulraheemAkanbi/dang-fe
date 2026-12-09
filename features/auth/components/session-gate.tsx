@@ -15,14 +15,18 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const signedIn = useSession();
   // Loads the admin once per session; a 401 that can't be refreshed clears the session.
-  useCurrentAdmin();
+  const admin = useCurrentAdmin().data;
+  // Signed in with a temporary password: the API refuses everything else (403
+  // PASSWORD_CHANGE_REQUIRED) until a new one is chosen.
+  const mustChange = admin?.mustChangePassword ?? false;
 
   useEffect(() => {
     // Read storage directly: the hook's first render is the server snapshot (signed out).
     if (!tokenStore.hasSession()) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-  }, [signedIn, pathname, router]);
+    else if (mustChange) router.replace("/change-password");
+  }, [signedIn, mustChange, pathname, router]);
 
-  if (!signedIn)
+  if (!signedIn || mustChange)
     return (
       <div className="flex min-h-dvh items-center justify-center bg-surface-page" role="status" aria-label="Checking your session">
         <Loader2 className="size-6 animate-spin text-brand-500" aria-hidden />

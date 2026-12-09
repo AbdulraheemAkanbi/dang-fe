@@ -40,7 +40,7 @@ export function ForgotPasswordForm() {
   });
 
   return (
-    <AuthCard title="Forgot Password" description="No worries, we'll email you a link to reset it">
+    <AuthCard title="Forgot Password" description="No worries, we'll email you a code to reset it">
       <form onSubmit={submit} noValidate className="space-y-5">
         <FormField label="Email Address" error={errors.email?.message}>
           {(control) => <EmailInput autoFocus {...control} {...register("email")} />}

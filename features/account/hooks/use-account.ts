@@ -13,9 +13,9 @@ export const accountKeys = {
 };
 
 /**
- * The signed-in admin's account. Name, email, role, photo and two-factor are live
- * (`GET /admin/auth/me`); time zone, password age and devices are still mock because the API
- * doesn't return them yet.
+ * The signed-in admin's account. Name, email, role, photo, two-factor, time zone and when the
+ * password last changed are live (`GET /admin/auth/me`); devices are still mock (`GET
+ * /auth/sessions` has no documented response yet).
  */
 export function useAccount(): { data: Account | undefined } {
   const mock = useQuery({ queryKey: accountKeys.me(), queryFn: () => accountService.get() }).data;
@@ -29,6 +29,8 @@ export function useAccount(): { data: Account | undefined } {
       avatarUrl: admin.avatarUrl,
       role: ROLE_LABEL[admin.role],
       twoFactor: admin.twoFactorEnabled,
+      timezone: admin.timezone ?? mock.timezone,
+      passwordChangedAt: admin.passwordChangedAt ?? mock.passwordChangedAt,
     },
   };
 }
@@ -60,7 +62,5 @@ export function useUpdateAccount() {
 export const useRequestEmailChange = () =>
   useMutation({ mutationFn: (v: { email: string; password: string }) => authService.requestEmailChange(v.email.trim(), v.password) });
 
-export const useChangePassword = () =>
-  useMutation({ mutationFn: (v: { current: string; next: string }) => authService.changePassword({ currentPassword: v.current, newPassword: v.next }) });
 export const useSignOutOthers = () => useAccountMutation(() => accountService.signOutOthers());
 export const useMarkInboxRead = () => useAccountMutation((ids: string[] | "all") => accountService.markRead(ids));

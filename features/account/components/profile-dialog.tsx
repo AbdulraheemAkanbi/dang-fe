@@ -30,14 +30,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
 import { TwoFactorDisable, TwoFactorSetup } from "@/features/auth/components/two-factor";
-import { useAdminLogout, useCurrentAdmin } from "@/features/auth/hooks/use-auth";
+import { useAdminLogout, useChangePasswordAndSignOut, useCurrentAdmin } from "@/features/auth/hooks/use-auth";
 import { canUseMfa, errorMessage } from "@/services";
 import { useUiStore } from "@/stores/ui-store";
 import { ACCOUNT_TIMEZONES } from "../data/mock";
 import {
   useAccount,
   useAccountSummary,
-  useChangePassword,
   useInbox,
   useRequestEmailChange,
   useMarkInboxRead,
@@ -427,7 +426,10 @@ function EmailChangeForm({ email, onDone }: { email: string; onDone: (sent: bool
 
 function PasswordForm({ onDone }: { onDone: () => void }) {
   const toast = useToastStore((s) => s.push);
-  const change = useChangePassword();
+  // The API signs the account out everywhere after a change, this device included.
+  const change = useChangePasswordAndSignOut();
+  const router = useRouter();
+  const closeProfile = useUiStore((st) => st.closeProfile);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -438,11 +440,11 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         change.mutate(
-          { current, next },
+          { currentPassword: current, newPassword: next },
           {
             onSuccess: () => {
-              toast({ tone: "success", title: "Password changed", description: "Other devices will be asked to sign in again." });
-              onDone();
+              closeProfile();
+              router.replace("/login?changed=1");
             },
             onError: (err) => toast({ tone: "error", title: "Couldn’t change it", description: err instanceof Error ? err.message : "Please try again." }),
           }
@@ -453,7 +455,11 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
       <Input type="password" aria-label="New password" placeholder="New, 8+ characters" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
       <Input type="password" aria-label="Confirm new password" placeholder="Confirm new" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} invalid={mismatch} />
       <div className="flex items-center justify-end gap-2 sm:col-span-3">
-        {mismatch && <span className="mr-auto text-xs text-danger">The new passwords don’t match.</span>}
+        {mismatch ? (
+          <span className="mr-auto text-xs text-danger">The new passwords don’t match.</span>
+        ) : (
+          <span className="mr-auto text-xs text-ink-subtle">You’ll be signed out everywhere and sign in again with the new one.</span>
+        )}
         <Button type="button" variant="outline" size="sm" onClick={onDone}>
           Cancel
         </Button>

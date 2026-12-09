@@ -10,13 +10,18 @@ import { errorMessage } from "@/services";
 import { FormField } from "@/components/ui/form-field";
 import { useResetPassword } from "../hooks/use-auth";
 import { resetPasswordSchema, type ResetPasswordValues } from "../schemas/auth.schema";
+import { useAuthFlowHydrated, useAuthFlowStore } from "../stores/auth-flow-store";
 import { authButton, PasswordInput } from "./auth-fields";
 import { AuthCard, AuthError } from "./auth-shell";
 import { ReturnToLogin } from "./return-to-login";
 
-/** Opened from the emailed link: `/reset-password?token=…`. */
-export function ResetPasswordForm({ token }: { token?: string }) {
+/** Last step of "Forgot password": the email and the checked code come from the steps before. */
+export function ResetPasswordForm() {
   const router = useRouter();
+  const hydrated = useAuthFlowHydrated();
+  const email = useAuthFlowStore((s) => s.resetEmail);
+  const code = useAuthFlowStore((s) => s.resetCode);
+  const clear = useAuthFlowStore((s) => s.clear);
   const reset = useResetPassword();
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -30,22 +35,28 @@ export function ResetPasswordForm({ token }: { token?: string }) {
 
   const submit = handleSubmit(({ password }) => {
     setServerError(null);
-    if (!token) return;
+    if (!email || !code) return;
     reset.mutate(
-      { token, newPassword: password },
+      { email, code, newPassword: password },
       {
-        onSuccess: () => router.replace("/reset-success"),
+        onSuccess: () => {
+          clear();
+          router.replace("/reset-success");
+        },
         onError: (e) => setServerError(errorMessage(e, "Couldn’t reset your password. Please try again.")),
       }
     );
   });
 
-  if (!token)
+  if (!hydrated) return null;
+
+  // Opened directly, or after a reload (the code is kept in memory only).
+  if (!email || !code)
     return (
-      <AuthCard title="This link doesn’t work" description="Reset links work once and expire. Ask for a new one and use the newest email.">
+      <AuthCard title="Start again" description="To choose a new password, ask for a code first. Codes are emailed and expire soon.">
         <div className="space-y-5">
           <Link href="/forgot-password" className={authButton()}>
-            Send a new link
+            Send me a code
           </Link>
           <ReturnToLogin />
         </div>

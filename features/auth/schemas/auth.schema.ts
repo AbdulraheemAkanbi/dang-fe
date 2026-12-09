@@ -43,3 +43,19 @@ export const resetPasswordSchema = z
     path: ["confirmPassword"],
   });
 export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
+
+/** "Choose a new password" after signing in with the temporary one from an invite. */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Enter the temporary password from your email"),
+    password: z
+      .string()
+      .min(8, "Use at least 8 characters")
+      .max(72, "Use at most 72 characters")
+      .regex(/[A-Za-z]/, "Include at least one letter")
+      .regex(/\d/, "Include at least one number"),
+    confirmPassword: z.string().min(1, "Confirm your new password"),
+  })
+  .refine((v) => v.password === v.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] })
+  .refine((v) => v.password !== v.currentPassword, { message: "Choose a password different from the temporary one", path: ["password"] });
+export type ChangePasswordValues = z.infer<typeof changePasswordSchema>;

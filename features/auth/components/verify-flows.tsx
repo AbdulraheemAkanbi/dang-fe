@@ -1,16 +1,11 @@
 "use client";
 
-import { MailCheck } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { errorMessage } from "@/services";
-import { useRequestPasswordReset, useResendLoginCode, useVerifyLoginCode } from "../hooks/use-auth";
+import { useCheckResetCode, useRequestPasswordReset, useResendLoginCode, useVerifyLoginCode } from "../hooks/use-auth";
 import { CHALLENGE_TTL_MS, useAuthFlowHydrated, useAuthFlowStore } from "../stores/auth-flow-store";
-import { authButton } from "./auth-fields";
-import { AuthCard, AuthError } from "./auth-shell";
 import { OtpForm } from "./otp-form";
-import { ResendCode } from "./resend-code";
 
 /** "jane.doe@example.com" -> "******doe@example.com" */
 function maskEmail(email: string): string {
@@ -55,9 +50,10 @@ export function TwoStepForm() {
       submitLabel="Submit"
       pending={verify.isPending}
       onVerify={async (code) => {
-        await verify.mutateAsync({ challengeToken: challenge.challengeToken, code, remember: challenge.remember });
+        const res = await verify.mutateAsync({ challengeToken: challenge.challengeToken, code, remember: challenge.remember });
         signedIn.current = true;
-        router.replace(challenge.next);
+        // A temporary password (from an invite) must be replaced before anything else.
+        router.replace(res.user.mustChangePassword ? "/change-password" : challenge.next);
         clear();
       }}
       onResend={async () => replaceChallengeToken(await resend.mutateAsync(challenge.challengeToken))}
@@ -65,13 +61,14 @@ export function TwoStepForm() {
   );
 }
 
-/** After "Forgot password": admins get a reset link by email, not a code. */
-export function CheckEmailCard() {
+/** After "Forgot password": the 6-digit code emailed to her, checked before the new-password screen. */
+export function ResetCodeForm() {
   const router = useRouter();
   const hydrated = useAuthFlowHydrated();
   const email = useAuthFlowStore((s) => s.resetEmail);
+  const setResetCode = useAuthFlowStore((s) => s.setResetCode);
   const request = useRequestPasswordReset();
-  const [error, setError] = useState<string | null>(null);
+  const check = useCheckResetCode();
 
   useEffect(() => {
     if (hydrated && !email) router.replace("/forgot-password");
@@ -80,37 +77,32 @@ export function CheckEmailCard() {
   if (!hydrated || !email) return null;
 
   return (
-    <AuthCard
-      title="Check your email"
+    <OtpForm
+      title="Email OTP Verification"
       description={
         <>
-          If <span className="text-ink-muted">{email}</span> belongs to a DANG admin, a link to reset your password is on its way. It
-          works once and expires soon.
+          If <span className="text-ink-muted">{maskEmail(email)}</span> belongs to a DANG admin, we’ve sent it a 6-digit code. Enter it to
+          choose a new password.
         </>
       }
-    >
-      <div className="space-y-5">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-brand-50 text-brand-500">
-          <MailCheck className="size-6" aria-hidden />
-        </span>
-        <ResendCode
-          label="Didn’t get the email?"
-          action="Send it again"
-          onResend={async () => {
-            setError(null);
-            try {
-              await request.mutateAsync(email);
-            } catch (e) {
-              setError(errorMessage(e));
-              throw e;
-            }
-          }}
-        />
-        <AuthError message={error} />
-        <Link href="/login" className={authButton()}>
-          Back to Login
-        </Link>
-      </div>
-    </AuthCard>
+      submitLabel="Verify"
+      pending={check.isPending}
+      onVerify={async (code) => {
+        try {
+          await check.mutateAsync({ email, code });
+        } catch (e) {
+          throw new Error(errorMessage(e, "That code didn’t work. Check the newest email and try again."));
+        }
+        setResetCode(code);
+        router.push("/reset-password");
+      }}
+      onResend={async () => {
+        try {
+          await request.mutateAsync(email);
+        } catch (e) {
+          throw new Error(errorMessage(e));
+        }
+      }}
+    />
   );
 }

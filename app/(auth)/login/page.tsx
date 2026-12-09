@@ -5,11 +5,11 @@ import { LoginForm } from "@/features/auth/components/login-form";
 
 export const metadata: Metadata = { title: "Sign In" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
-  const { next } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[]; changed?: string | string[] }> }) {
+  const { next, changed } = await searchParams;
   return (
     <AuthShell showcase={<MosaicPanel headline="Sign in to keep DANG running smoothly." rows={SIGN_IN_MOSAIC} />}>
-      <LoginForm next={typeof next === "string" ? next : undefined} />
+      <LoginForm next={typeof next === "string" ? next : undefined} passwordChanged={changed === "1"} />
     </AuthShell>
   );
 }

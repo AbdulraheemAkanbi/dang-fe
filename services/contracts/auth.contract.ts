@@ -43,6 +43,8 @@ export const userSchema = z.object({
   membershipTier: z.string().nullish(),
   isEmailVerified: z.boolean(),
   twoFactorEnabled: z.boolean(),
+  /** Signed in with the temporary password from an invite: must choose a new one first. */
+  mustChangePassword: z.boolean().optional(),
   // Documented as required, but sign-in responses leave it out.
   createdAt: z.string().optional(),
   profile: profileSchema.nullish(),
@@ -100,6 +102,12 @@ export interface CurrentAdmin {
   role: StaffRole;
   avatarUrl?: string;
   twoFactorEnabled: boolean;
+  /** Signed in with a temporary password: "choose a new password" comes before anything else. */
+  mustChangePassword: boolean;
+  /** IANA zone, e.g. "Africa/Lagos", when set. */
+  timezone?: string;
+  /** ISO time the password last changed, when the API sends it. */
+  passwordChangedAt?: string;
 }
 
 /**
@@ -119,6 +127,10 @@ export const currentAdminSchema = z
       avatarUrl: z.string().nullish(),
       twoFactorEnabled: z.boolean().nullish(),
       mfaEnabled: z.boolean().nullish(),
+      mustChangePassword: z.boolean().nullish(),
+      timezone: z.string().nullish(),
+      passwordChangedAt: z.string().nullish(),
+      passwordUpdatedAt: z.string().nullish(),
       profile: profileSchema.partial().nullish(),
     }),
   )
@@ -130,43 +142,35 @@ export const currentAdminSchema = z
       name: u.name ?? u.displayName ?? u.profile?.displayName ?? u.email.split("@")[0] ?? u.email,
       avatarUrl: u.avatarUrl ?? u.profile?.avatarUrl ?? undefined,
       twoFactorEnabled: u.twoFactorEnabled ?? u.mfaEnabled ?? false,
+      mustChangePassword: u.mustChangePassword ?? false,
+      timezone: u.timezone ?? u.profile?.timezone ?? undefined,
+      passwordChangedAt: u.passwordChangedAt ?? u.passwordUpdatedAt ?? undefined,
     }),
   );
 
 /* ---------- /auth (password and two-factor) ---------- */
 
-export interface ResetPasswordInput {
-  /** Token from the emailed reset link (admins get a link, not a code). */
-  token: string;
+/** Admins and members both get a 6-digit code by email now (no more reset link). */
+export interface ResetCodeInput {
+  email: string;
+  code: string;
+}
+
+export interface ResetPasswordInput extends ResetCodeInput {
   newPassword: string;
 }
+
+/** `POST /auth/password/reset/check`: 401 for a wrong or expired code, so a 2xx means valid. */
+export const resetCodeCheckSchema = z.looseObject({ valid: z.boolean().optional(), expiresInSeconds: z.number().optional() }).optional();
 
 export interface ChangePasswordInput {
   currentPassword: string;
   newPassword: string;
 }
 
-export const acceptedSchema = z.object({ accepted: z.boolean() });
-export const resetDoneSchema = z.object({ reset: z.boolean() });
-
-/* ---------- Accepting an admin invite (done with a member session) ---------- */
-
-/** Only the tokens matter here; the member's profile isn't used. */
-export const memberTokensSchema = z.object({ accessToken: z.string().min(1), refreshToken: z.string().min(1) });
-export type MemberTokens = z.infer<typeof memberTokensSchema>;
-
-export interface MemberSignIn {
-  email: string;
-  password: string;
-  /** Only when the account has two-factor on. */
-  totp?: string;
-}
-
-export interface MemberRegister {
-  email: string;
-  password: string;
-  displayName: string;
-}
+// Both answer with a small flag (or nothing); only the 2xx matters.
+export const acceptedSchema = z.looseObject({ accepted: z.boolean().optional() }).optional();
+export const resetDoneSchema = z.looseObject({ reset: z.boolean().optional() }).optional();
 
 export const mfaSetupSchema = z.object({
   /** Base32 secret for typing into an authenticator app. */
