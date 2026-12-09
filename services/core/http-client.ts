@@ -14,6 +14,11 @@ export interface RequestOptions<TSchema extends z.ZodType | undefined = undefine
   auth?: boolean;
   /** Validates the response; the call resolves to the parsed value. Omit for empty responses. */
   schema?: TSchema;
+  /**
+   * Sends this access token instead of the admin session's, with no refresh. For one-off calls
+   * made with another token, e.g. accepting an admin invite while signed in as a member.
+   */
+  token?: string;
 }
 
 type Result<TSchema> = TSchema extends z.ZodType ? z.infer<TSchema> : void;
@@ -89,10 +94,10 @@ function refreshOnce(): Promise<SessionTokens | null> {
 }
 
 /** Sends the request with the session, refreshing once on a 401. Throws `ApiError` for any non-2xx. */
-async function fetchOk(method: Method, path: string, url: URL, body: unknown, signal: AbortSignal | undefined, auth: boolean): Promise<Response> {
-  let response = await send(method, url, body, signal, auth ? tokenStore.get()?.accessToken : undefined);
+async function fetchOk(method: Method, path: string, url: URL, body: unknown, signal: AbortSignal | undefined, auth: boolean, token?: string): Promise<Response> {
+  let response = await send(method, url, body, signal, token ?? (auth ? tokenStore.get()?.accessToken : undefined));
 
-  if (response.status === 401 && auth && tokenStore.hasSession()) {
+  if (response.status === 401 && auth && !token && tokenStore.hasSession()) {
     const tokens = await refreshOnce();
     if (tokens) response = await send(method, url, body, signal, tokens.accessToken);
   }
@@ -111,8 +116,8 @@ async function request<TSchema extends z.ZodType | undefined = undefined>(
   path: string,
   options: RequestOptions<TSchema> = {},
 ): Promise<Result<TSchema>> {
-  const { query, body, signal, auth = true, schema } = options;
-  const response = await fetchOk(method, path, buildUrl(path, query), body, signal, auth);
+  const { query, body, signal, auth = true, schema, token } = options;
+  const response = await fetchOk(method, path, buildUrl(path, query), body, signal, auth, token);
 
   const json = await readJson(response);
   if (!schema) return undefined as Result<TSchema>;

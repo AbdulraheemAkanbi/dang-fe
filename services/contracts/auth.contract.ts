@@ -149,6 +149,25 @@ export interface ChangePasswordInput {
 export const acceptedSchema = z.object({ accepted: z.boolean() });
 export const resetDoneSchema = z.object({ reset: z.boolean() });
 
+/* ---------- Accepting an admin invite (done with a member session) ---------- */
+
+/** Only the tokens matter here; the member's profile isn't used. */
+export const memberTokensSchema = z.object({ accessToken: z.string().min(1), refreshToken: z.string().min(1) });
+export type MemberTokens = z.infer<typeof memberTokensSchema>;
+
+export interface MemberSignIn {
+  email: string;
+  password: string;
+  /** Only when the account has two-factor on. */
+  totp?: string;
+}
+
+export interface MemberRegister {
+  email: string;
+  password: string;
+  displayName: string;
+}
+
 export const mfaSetupSchema = z.object({
   /** Base32 secret for typing into an authenticator app. */
   secret: z.string(),

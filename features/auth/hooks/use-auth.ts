@@ -131,3 +131,30 @@ export function useDisableMfa() {
 export function useVerifyMfa() {
   return useMutation({ mutationFn: (totp: string) => authService.verifyMfa(totp) });
 }
+
+/* ---------- Accepting an admin invite ---------- */
+
+export type AcceptInviteInput =
+  | { mode: "sign-in"; inviteToken: string; email: string; password: string; totp?: string }
+  | { mode: "create"; inviteToken: string; email: string; password: string; displayName: string };
+
+/**
+ * Admin sign-in refuses anyone who isn't staff yet, so the invite is accepted with a member
+ * session: sign in (or create the account), accept, then end that session. The member tokens
+ * never reach the token store; the new admin signs in properly afterwards.
+ */
+export function useAcceptInvite() {
+  return useMutation({
+    mutationFn: async (input: AcceptInviteInput) => {
+      const { accessToken } =
+        input.mode === "sign-in"
+          ? await authService.memberSignIn({ email: input.email, password: input.password, totp: input.totp })
+          : await authService.memberRegister({ email: input.email, password: input.password, displayName: input.displayName });
+      try {
+        await authService.acceptAdminInvite(input.inviteToken, accessToken);
+      } finally {
+        await authService.memberSignOut(accessToken).catch(() => undefined);
+      }
+    },
+  });
+}

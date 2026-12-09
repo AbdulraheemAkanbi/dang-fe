@@ -3,6 +3,10 @@ import {
   mfaSetupSchema,
   mfaStatusSchema,
   mfaTokenSchema,
+  memberTokensSchema,
+  type MemberRegister,
+  type MemberSignIn,
+  type MemberTokens,
   resetDoneSchema,
   type ChangePasswordInput,
   type MfaSetup,
@@ -37,6 +41,26 @@ export const authService = {
   /** `PATCH /users/me/profile`: the fields an admin edits about themself. */
   async updateMyProfile(patch: { displayName?: string; timezone?: string }): Promise<void> {
     await http.patch("/users/me/profile", { body: patch });
+  },
+
+  /** `POST /auth/login`: a member session, used only to accept an admin invite. */
+  memberSignIn(input: MemberSignIn): Promise<MemberTokens> {
+    return http.post("/auth/login", { body: input, auth: false, schema: memberTokensSchema });
+  },
+
+  /** `POST /auth/register`: for someone invited before they had a DANG account. */
+  memberRegister(input: MemberRegister): Promise<MemberTokens> {
+    return http.post("/auth/register", { body: input, auth: false, schema: memberTokensSchema });
+  },
+
+  /** `POST /admin-invites/accept`: must be signed in with the invited email. */
+  async acceptAdminInvite(inviteToken: string, accessToken: string): Promise<void> {
+    await http.post("/admin-invites/accept", { body: { token: inviteToken }, auth: false, token: accessToken });
+  },
+
+  /** Ends the member session used for accepting, so no member tokens are left behind. */
+  async memberSignOut(accessToken: string): Promise<void> {
+    await http.post("/auth/logout", { body: {}, auth: false, token: accessToken });
   },
 
   /** Starts two-factor setup: a secret and an otpauth URI for the QR code. */
