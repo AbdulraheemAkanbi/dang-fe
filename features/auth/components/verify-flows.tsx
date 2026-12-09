@@ -23,16 +23,16 @@ export function TwoStepForm() {
   const clear = useAuthFlowStore((s) => s.clear);
   const verify = useVerifyLoginCode();
   const resend = useResendLoginCode();
-  /** Set once the code is accepted, so clearing the challenge doesn't bounce back to /login. */
+  /** Set once the code is accepted, so clearing the challenge doesn't bounce back to /sign-in. */
   const signedIn = useRef(false);
 
   // No sign-in in progress (or it is older than the API's 10 minutes): start again.
   useEffect(() => {
     if (!hydrated || signedIn.current) return;
-    if (!challenge) router.replace("/login");
+    if (!challenge) router.replace("/sign-in");
     else if (Date.now() - challenge.startedAt > CHALLENGE_TTL_MS) {
       clear();
-      router.replace("/login");
+      router.replace("/sign-in");
     }
   }, [hydrated, challenge, clear, router]);
 

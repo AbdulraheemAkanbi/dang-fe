@@ -36,7 +36,7 @@ export function ChangePasswordForm() {
   // Nobody signed in: start at sign-in. Nothing to change: carry on to the dashboard.
   useEffect(() => {
     if (change.isSuccess || logout.isPending) return;
-    if (!tokenStore.hasSession()) router.replace("/login");
+    if (!tokenStore.hasSession()) router.replace("/sign-in");
     else if (admin && !admin.mustChangePassword) router.replace("/dashboard");
   }, [signedIn, admin, change.isSuccess, logout.isPending, router]);
 
@@ -45,7 +45,7 @@ export function ChangePasswordForm() {
     change.mutate(
       { currentPassword, newPassword: password },
       {
-        onSuccess: () => router.replace("/login?changed=1"),
+        onSuccess: () => router.replace("/sign-in?changed=1"),
         onError: (e) => setServerError(errorMessage(e, "Couldn’t change your password. Please try again.")),
       }
     );
@@ -76,7 +76,7 @@ export function ChangePasswordForm() {
           <button
             type="button"
             className="font-medium text-brand-500 hover:underline"
-            onClick={() => logout.mutate(false, { onSettled: () => router.replace("/login") })}
+            onClick={() => logout.mutate(false, { onSettled: () => router.replace("/sign-in") })}
           >
             Sign out
           </button>

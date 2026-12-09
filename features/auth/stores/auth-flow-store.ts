@@ -70,5 +70,5 @@ export function useAuthFlowHydrated(): boolean {
 
 /** Only same-site paths, so `?next=` can't send anyone to another website. */
 export function safeNext(next: string | null | undefined): string {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/dashboard";
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") && !next.startsWith("/sign-in") ? next : "/dashboard";
 }

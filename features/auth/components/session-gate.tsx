@@ -8,7 +8,7 @@ import { useCurrentAdmin, useSession } from "../hooks/use-auth";
 
 /**
  * Keeps the dashboard behind sign-in. No session (or one the API refuses and can't refresh)
- * sends the admin to /login, then back to where they were.
+ * sends the admin to /sign-in, then back to where they were.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -22,7 +22,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Read storage directly: the hook's first render is the server snapshot (signed out).
-    if (!tokenStore.hasSession()) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (!tokenStore.hasSession()) router.replace(`/sign-in?next=${encodeURIComponent(pathname)}`);
     else if (mustChange) router.replace("/change-password");
   }, [signedIn, mustChange, pathname, router]);
 

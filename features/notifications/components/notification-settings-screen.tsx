@@ -171,7 +171,7 @@ export function NotificationSettingsScreen() {
               title="Log out"
               caption="Sign out on this device"
               control={
-                <LinkButton href="/login" variant="outline">
+                <LinkButton href="/sign-in" variant="outline">
                   Log out
                 </LinkButton>
               }
@@ -198,7 +198,7 @@ export function NotificationSettingsScreen() {
         onConfirm={() => {
           setClosing(false);
           push({ tone: "success", title: "Account closure requested" });
-          router.push("/login");
+          router.push("/sign-in");
         }}
       />
     </div>

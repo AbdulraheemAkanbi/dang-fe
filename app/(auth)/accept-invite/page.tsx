@@ -5,5 +5,5 @@ import { redirect } from "next/navigation";
  * password from the email (finishing sign-in accepts it), so this only forwards to sign-in.
  */
 export default function AcceptInvitePage() {
-  redirect("/login");
+  redirect("/sign-in");
 }

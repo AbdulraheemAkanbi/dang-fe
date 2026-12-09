@@ -1,10 +1,10 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CircleCheck, Loader2 } from "lucide-react";
+import { Check, CircleCheck, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { errorMessage } from "@/services";
 import { FormField } from "@/components/ui/form-field";
@@ -98,8 +98,35 @@ export function ResetSuccessCard() {
       </span>
       <h1 className="mt-4 text-lg font-semibold text-ink">Success</h1>
       <p className="mt-1.5 text-xs text-ink-subtle">Your new password has been successfully saved.</p>
-      <Link href="/login" className={authButton({ className: "mt-6" })}>
+      <Link href="/sign-in" className={authButton({ className: "mt-6" })}>
         Back to Login
+      </Link>
+    </section>
+  );
+}
+
+/** After "Forgot password" is sent: "Reset Password" goes on to the code screen. */
+export function EmailSentCard() {
+  const router = useRouter();
+  const hydrated = useAuthFlowHydrated();
+  const email = useAuthFlowStore((s) => s.resetEmail);
+
+  // Nothing was requested in this tab: start from "Forgot password".
+  useEffect(() => {
+    if (hydrated && !email) router.replace("/forgot-password");
+  }, [hydrated, email, router]);
+
+  if (!hydrated || !email) return null;
+
+  return (
+    <section className="rounded-2xl border border-line bg-white px-6 py-8 text-center sm:px-7">
+      <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-success text-white">
+        <Check className="size-6" strokeWidth={2.5} aria-hidden />
+      </span>
+      <h1 className="mt-4 text-lg font-semibold text-ink">Email Sent!</h1>
+      <p className="mt-1.5 text-xs text-ink-subtle">Check your email &amp; change your password</p>
+      <Link href="/verify-email" className={authButton({ className: "mt-6" })}>
+        Reset Password
       </Link>
     </section>
   );

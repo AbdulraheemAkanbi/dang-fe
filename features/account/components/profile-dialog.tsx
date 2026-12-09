@@ -444,7 +444,7 @@ function PasswordForm({ onDone }: { onDone: () => void }) {
           {
             onSuccess: () => {
               closeProfile();
-              router.replace("/login?changed=1");
+              router.replace("/sign-in?changed=1");
             },
             onError: (err) => toast({ tone: "error", title: "Couldn’t change it", description: err instanceof Error ? err.message : "Please try again." }),
           }
@@ -620,7 +620,7 @@ function LogoutPanel({ onClose, onStay }: { onClose: () => void; onStay: () => v
       onSettled: () => {
         onClose();
         toast({ tone: "success", title: everywhere ? "Logged out everywhere" : "Logged out", description: everywhere ? "Every device will need to sign in again." : undefined });
-        router.replace("/login");
+        router.replace("/sign-in");
       },
     });
   return (

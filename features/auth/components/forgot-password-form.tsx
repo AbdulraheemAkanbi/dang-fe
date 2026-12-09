@@ -33,7 +33,7 @@ export function ForgotPasswordForm() {
     request.mutate(email, {
       onSuccess: () => {
         setResetEmail(email);
-        router.push("/verify-email");
+        router.push("/email-sent");
       },
       onError: (e) => setServerError(errorMessage(e)),
     });
