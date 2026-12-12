@@ -1,7 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCurrentAdmin } from "@/features/auth/hooks/use-auth";
+import { useReportReasons } from "@/features/settings/hooks/use-settings";
 import { memberKeys } from "@/features/members/hooks/use-members";
-import { moderationService } from "../api/moderation.service";
-import type { AnonFilters, AnonRejectReason, CrisisActionInput, CrisisFilters, LogFilters, Priority, ReportActionInput, ReportFilters } from "../types";
+import { seenStaff } from "@/services/contracts/moderation.contract";
+import { moderationService } from "@/services/moderation.service";
+import type { AnonFilters, AnonRejectReason, CrisisActionInput, CrisisFilters, LogFilters, Moderator, Priority, ReportActionInput, ReportFilters } from "../types";
 
 export const moderationKeys = {
   all: ["moderation"] as const,
@@ -15,7 +18,66 @@ export const moderationKeys = {
   anonStats: () => [...moderationKeys.all, "anon-stats"] as const,
   anonList: (f: AnonFilters) => [...moderationKeys.all, "anon", f] as const,
   anon: (id: string) => [...moderationKeys.all, "anon-post", id] as const,
+  assignees: () => [...moderationKeys.all, "assignees"] as const,
 };
+
+export interface ReasonOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * The report reasons from Settings › Safety, as the moderation actions must send them (by id).
+ * `match` picks the one whose name fits a label ("Harassment · naming…" or the case's reason).
+ */
+export function useReasonOptions() {
+  const { data, isPending } = useReportReasons();
+  const options: ReasonOption[] = (data ?? []).filter((r) => r.isActive).map((r) => ({ value: r.id, label: r.label }));
+  const catchAll = (data ?? []).find((r) => r.isCatchAll)?.id;
+  const match = (...labels: (string | undefined)[]): string => {
+    for (const l of labels) {
+      const x = (l ?? "").toLowerCase().split("·")[0]!.trim();
+      if (!x) continue;
+      const hit = options.find((o) => o.label.toLowerCase() === x) ?? options.find((o) => x.includes(o.label.toLowerCase()) || o.label.toLowerCase().includes(x));
+      if (hit) return hit.value;
+    }
+    return catchAll ?? options[0]?.value ?? "";
+  };
+  return { options, match, loading: isPending };
+}
+
+export interface ModeratorDirectory {
+  /** People a case or signal can go to, lightest load first. */
+  list: Moderator[];
+  /** The signed-in admin's id ("" until `/me` loads). */
+  meId: string;
+  /** Only the Owner may assign a case to someone else. */
+  isOwner: boolean;
+  /** Anyone seen in a response (assignees, actors in the log), by id. */
+  find: (id: string | null | undefined) => Moderator | undefined;
+  /** Open cases per admin, for the Assign dialog. */
+  openByAssignee: Record<string, number>;
+}
+
+/** Staff names and loads from `GET /admin/moderation/assignees`, plus the signed-in admin. */
+export function useModerators(): ModeratorDirectory {
+  const me = useCurrentAdmin().data;
+  const { data } = useQuery({ queryKey: moderationKeys.assignees(), queryFn: ({ signal }) => moderationService.assignees(signal), staleTime: 60_000 });
+  const meId = me?.id ?? "";
+  const list = (data ?? []).map((m) => (m.id === meId ? { ...m, short: "You" } : m));
+  const self: Moderator | undefined = me ? { id: me.id, name: me.name, short: "You", role: me.role, avatarUrl: me.avatarUrl } : undefined;
+  return {
+    list,
+    meId,
+    isOwner: me?.role === "SUPER_ADMIN",
+    find: (id) => {
+      if (!id) return undefined;
+      if (id === meId) return list.find((m) => m.id === id) ?? self;
+      return list.find((m) => m.id === id) ?? seenStaff.get(id);
+    },
+    openByAssignee: Object.fromEntries(list.map((m) => [m.id, m.openCases ?? 0])),
+  };
+}
 
 export const useModerationStats = () => useQuery({ queryKey: moderationKeys.stats(), queryFn: () => moderationService.getStats() });
 
@@ -56,9 +118,10 @@ export const useAssignReports = () =>
 export const useAssignToMe = () => useModerationMutation((ids: string[]) => moderationService.assignToMe(ids));
 export const useActOnReport = () =>
   useModerationMutation((v: { id: string; input: ReportActionInput }) => moderationService.actOnReport(v.id, v.input));
-export const useLiftSuspension = () => useModerationMutation((id: string) => moderationService.liftSuspension(id));
+/** Takes the member id (the API lifts suspensions on the member, not the case). */
+export const useLiftSuspension = () => useModerationMutation((memberId: string) => moderationService.liftSuspension(memberId));
 export const useBulkReports = () =>
-  useModerationMutation((v: { ids: string[]; action: "dismissed" | "removed" }) => moderationService.bulk(v.ids, v.action));
+  useModerationMutation((v: { ids: string[]; action: "dismissed" | "removed"; reasonId?: string }) => moderationService.bulk(v.ids, v.action, v.reasonId));
 export const useAssignSignal = () =>
   useModerationMutation((v: { id: string; assigneeId: string | null }) => moderationService.assignSignal(v.id, v.assigneeId));
 export const useActOnSignal = () =>

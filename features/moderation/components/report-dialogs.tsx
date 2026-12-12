@@ -6,10 +6,10 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { WHY_OPTIONS } from "../data/mock";
-import { useActOnReport, useAssignToMe, useLiftSuspension } from "../hooks/use-moderation";
+import { useActOnReport, useAssignToMe, useLiftSuspension, useReasonOptions } from "../hooks/use-moderation";
 import type { Report, ReportOutcome } from "../types";
 import { ActionDialog, FieldLabel, firstName } from "./shared";
+import { ref, WHY_OPTIONS } from "../data/labels";
 
 const LENGTHS = [
   { id: "24h", label: "24 hours", hours: 24 },
@@ -48,6 +48,11 @@ export function useReportActions() {
   const assign = useAssignToMe();
   const [open, setOpen] = useState<Open | null>(null);
   const [why, setWhy] = useState("");
+  /** Settings › Safety reason id; "" = the one that fits the case. */
+  const [reasonId, setReasonId] = useState("");
+  const reasons = useReasonOptions();
+  /** The API refuses these actions without a Settings › Safety reason. */
+  const noReason = !reasons.options.length;
   const [message, setMessage] = useState("");
   const [length, setLength] = useState<LengthId>("7d");
   const [customDays, setCustomDays] = useState("14");
@@ -56,6 +61,7 @@ export function useReportActions() {
   const start = (action: ReportOutcome, report: Report) => {
     setOpen({ action, report });
     setWhy(WHY_OPTIONS[action][0] ?? "");
+    setReasonId("");
     setMessage(defaultMessage(action, report));
     setLength("7d");
     setCustomDays("14");
@@ -72,30 +78,41 @@ export function useReportActions() {
     if (!open) return;
     const { action, report: r } = open;
     act.mutate(
-      { id: r.id, input: { action, why, message: message.trim(), hours: action === "suspended" ? hours : undefined } },
+      {
+        id: r.id,
+        input: {
+          action,
+          why,
+          reasonId: action === "dismissed" ? undefined : reasonId || reasons.match(r.reasonLabel, why),
+          message: message.trim(),
+          hours: action === "suspended" ? hours : undefined,
+        },
+      },
       {
         onSuccess: () => {
           setOpen(null);
           const name = r.author.name;
+          const memberId = r.author.memberId;
           if (action === "suspended")
             toast({
               tone: "warning",
               title: "Member suspended",
               description: `${name}, ${lengthLabel}, logged`,
-              action: {
+              // The API lifts suspensions on the member, so Undo needs her id.
+              action: memberId ? {
                 label: "Undo",
                 onClick: () =>
                   void lift
-                    .mutateAsync(r.id)
+                    .mutateAsync(memberId)
                     .then(() => toast({ tone: "info", title: "Suspension undone", description: `${name} can post again. Both actions are in the log.` }))
                     .catch(() => toast({ tone: "error", title: "Couldn’t undo", description: "Please try again." })),
-              },
+              } : undefined,
             });
           else if (action === "removed")
             toast({ tone: "success", title: `${r.kind === "post" ? "Post" : "Content"} removed`, description: `${r.place}, ${r.reporters.length} ${r.reporters.length === 1 ? "reporter" : "reporters"} told` });
           else if (action === "warned") toast({ tone: "success", title: "Warning sent", description: `${name}, logged` });
           else if (action === "banned") toast({ tone: "error", icon: Ban, title: "Member banned", description: `${name}, permanent, logged` });
-          else toast({ tone: "success", title: "Report dismissed", description: `${r.id}, reporters told` });
+          else toast({ tone: "success", title: "Report dismissed", description: `${ref(r)}, reporters told` });
         },
         onError: (e) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." }),
       }
@@ -104,7 +121,7 @@ export function useReportActions() {
 
   const assignToMe = (r: Report) =>
     assign.mutate([r.id], {
-      onSuccess: (n) => toast({ tone: "success", title: n ? "Assigned to you" : "Already yours", description: r.id }),
+      onSuccess: (n) => toast({ tone: "success", title: n ? "Assigned to you" : "Already yours", description: ref(r) }),
       onError: () => toast({ tone: "error", title: "Couldn’t assign", description: "Please try again." }),
     });
 
@@ -113,10 +130,27 @@ export function useReportActions() {
   const full = r?.author.name ?? "";
   const warnings = r ? r.prior.filter((p) => p.kind === "warned").length : 0;
   const whySelect = (
-    <div>
-      <FieldLabel htmlFor="mod-why">Why</FieldLabel>
-      <Select id="mod-why" value={why} onChange={(e) => setWhy(e.target.value)} options={(open ? WHY_OPTIONS[open.action] : []).map((w) => ({ value: w, label: w }))} />
-    </div>
+    <>
+      {open && open.action !== "dismissed" && (
+        <div>
+          <FieldLabel htmlFor="mod-reason">Reason</FieldLabel>
+          <Select
+            id="mod-reason"
+            value={reasonId || reasons.match(r?.reasonLabel, why)}
+            onChange={(e) => setReasonId(e.target.value)}
+            options={reasons.options}
+            disabled={!reasons.options.length}
+          />
+          <p className="mt-1.5 text-xs text-ink-subtle">
+            {reasons.options.length || reasons.loading ? "From Settings › Safety. The member is told this reason." : "Add report reasons in Settings › Safety first."}
+          </p>
+        </div>
+      )}
+      <div>
+        <FieldLabel htmlFor="mod-why">Why</FieldLabel>
+        <Select id="mod-why" value={why} onChange={(e) => setWhy(e.target.value)} options={(open ? WHY_OPTIONS[open.action] : []).map((w) => ({ value: w, label: w }))} />
+      </div>
+    </>
   );
   const messageField = (label: string, placeholder?: string, required = false) => (
     <div>
@@ -135,7 +169,7 @@ export function useReportActions() {
         title={`Warn ${full}`}
         description={`She gets a message explaining what happened and which rule it touched. It is her ${ORDINAL[warnings] ?? `${warnings + 1}th`} warning, and it stays on the account.`}
         confirmLabel="Send the warning"
-        confirmDisabled={!message.trim()}
+        confirmDisabled={noReason || !message.trim()}
       >
         {whySelect}
         {messageField("What she will read")}
@@ -148,7 +182,7 @@ export function useReportActions() {
         title={`Suspend ${full}`}
         description="She keeps her membership and her billing continues. She will see a banner telling her when it ends."
         confirmLabel={`Suspend for ${lengthLabel}`}
-        confirmDisabled={!hours || !message.trim()}
+        confirmDisabled={noReason || !hours || !message.trim()}
       >
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-medium text-ink">How long</legend>
@@ -201,7 +235,7 @@ export function useReportActions() {
         description="Her membership ends today, billing stops, and she loses access to every space, circle and course. Her posts stay unless you remove them separately. This is not reversible from here."
         confirmLabel="Ban this member"
         confirmVariant="danger"
-        confirmDisabled={confirmText.trim().toUpperCase() !== "BAN"}
+        confirmDisabled={noReason || confirmText.trim().toUpperCase() !== "BAN"}
       >
         {whySelect}
         <div>
@@ -222,7 +256,7 @@ export function useReportActions() {
         }
         confirmLabel={`Remove the ${r?.kind ?? "post"}`}
         confirmVariant="danger"
-        confirmDisabled={!message.trim()}
+        confirmDisabled={noReason || !message.trim()}
       >
         {whySelect}
         {messageField("What she will read")}

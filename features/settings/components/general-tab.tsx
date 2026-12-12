@@ -14,6 +14,7 @@ import { useToastStore } from "@/stores/toast-store";
 import { errorMessage, type HomeTab, type UpdateGeneralInput } from "@/services";
 import { TIMEZONES } from "../data/mock";
 import { useGeneralSettings, useUpdateGeneral } from "../hooks/use-settings";
+import { BrandingCard } from "./branding-card";
 import { dateLong, LoadError, SettingRow, SettingsCard } from "./shared";
 
 const OPENING_TABS: ReadonlyArray<{ value: HomeTab; label: string; description: string }> = [
@@ -118,6 +119,7 @@ export function GeneralTab() {
         </SettingRow>
       </SettingsCard>
 
+      <BrandingCard />
       <SettingsCard title="What a new member lands on" description="The first thing somebody sees after they finish onboarding.">
         <SettingRow label="Opening tab" hint="Dang Hub, For you or Following">
           <div className="w-full sm:w-[340px]">

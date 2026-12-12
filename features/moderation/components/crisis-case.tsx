@@ -7,11 +7,11 @@ import { Card } from "@/components/ui/card";
 import { OptionPicker } from "@/components/ui/option-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToastStore } from "@/stores/toast-store";
-import { ME_ID, moderator, MODERATORS } from "../data/mock";
-import { useAssignSignal, useSignal } from "../hooks/use-moderation";
+import { useAssignSignal, useModerators, useSignal } from "../hooks/use-moderation";
 import { useCrisisActions } from "./crisis-dialogs";
 import { BackLink, Section, Timeline } from "./report-case";
 import { ActionRow, AnonymousPill, clock, CrisisStatusBadge, timeAgo } from "./shared";
+import { ref } from "../data/labels";
 
 const BACK = { href: "/community/moderation/crisis", label: "Back to Crisis signals" };
 
@@ -25,6 +25,7 @@ export function CrisisCaseScreen({ id }: { id: string }) {
   const assign = useAssignSignal();
   const actions = useCrisisActions();
   const toast = useToastStore((t) => t.push);
+  const mods = useModerators();
 
   if (isError)
     return (
@@ -47,7 +48,7 @@ export function CrisisCaseScreen({ id }: { id: string }) {
     );
 
   const now = s.now;
-  const assignee = moderator(s.assigneeId);
+  const assignee = mods.find(s.assigneeId);
   const closed = s.status === "closed";
 
   return (
@@ -67,7 +68,7 @@ export function CrisisCaseScreen({ id }: { id: string }) {
       <Card className="flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
-            {s.id}
+            {ref(s)}
             {s.anonymous && <AnonymousPill />}
             <CrisisStatusBadge status={s.status} />
           </div>
@@ -100,9 +101,9 @@ export function CrisisCaseScreen({ id }: { id: string }) {
             align="end"
             options={[
               { value: "", label: "Nobody yet" },
-              ...MODERATORS.map((m, i) => ({
+              ...mods.list.map((m, i) => ({
                 value: m.id,
-                label: m.id === ME_ID ? `${m.name} (you)` : m.name,
+                label: m.id === mods.meId ? `${m.name} (you)` : m.name,
                 description: m.role,
                 divider: i === 0,
                 icon: <Avatar name={m.name} src={m.avatarUrl} className="size-7" />,
@@ -154,7 +155,7 @@ export function CrisisCaseScreen({ id }: { id: string }) {
                 ["Matched on", s.matchedOn],
                 ["Confidence", s.confidence],
                 ["Flagged at", `${clock(s.flaggedAt, now)}, ${minutesBetween(s.postedAt, s.flaggedAt)} after posting`],
-                ["Seen by", moderator(s.lookedAtById)?.name ?? "Nobody yet"],
+                ["Seen by", mods.find(s.lookedAtById)?.name ?? "Nobody yet"],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-6 py-3 first:pt-0">
                   <dt className="text-ink-subtle">{k}</dt>

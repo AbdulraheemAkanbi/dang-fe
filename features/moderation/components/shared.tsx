@@ -23,8 +23,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { KIND_LABEL, moderator, PRIORITY_LABEL } from "../data/mock";
 import type { CrisisStatus, LogAction, Priority, ReportKind, ReportStatus } from "../types";
+import { KIND_LABEL, PRIORITY_LABEL } from "../data/labels";
+import { useModerators } from "../hooks/use-moderation";
 
 const TZ = "Africa/Lagos";
 const dayKey = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
@@ -157,7 +158,7 @@ export function ReportsCount({ count }: { count: number }) {
 }
 
 export function ModeratorChip({ id, empty = "Nobody yet" }: { id: string | null | undefined; empty?: string }) {
-  const m = moderator(id);
+  const m = useModerators().find(id);
   if (!m) return <span className="text-ink-subtle">{empty}</span>;
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-ink">
@@ -183,6 +184,8 @@ export const ACTION_STYLE: Record<LogAction, { Icon: LucideIcon; tile: string; d
   escalate: { Icon: ArrowUpRight, tile: "bg-[#fdf0e3] text-[#c2701f]" },
   approve: { Icon: CircleCheck, tile: "bg-success-soft text-success" },
   reject: { Icon: Trash2, tile: "bg-danger-soft text-danger" },
+  close: { Icon: CircleCheck, tile: "bg-surface-page text-ink-muted" },
+  other: { Icon: Flag, tile: "bg-surface-page text-ink-muted" },
 };
 
 export function ActionTile({ action, size = "md" }: { action: LogAction; size?: "md" | "lg" }) {

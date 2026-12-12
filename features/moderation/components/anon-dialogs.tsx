@@ -7,12 +7,11 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useCrisisResources } from "@/features/settings/hooks/use-settings";
 import { useToastStore } from "@/stores/toast-store";
-import { REJECT_REASON_LABEL } from "../data/anonymous";
-import { UNMASK_MIN_JUSTIFICATION, WHY_OPTIONS } from "../data/mock";
 import { useApproveAnon, useRejectAnon, useSendAnonResources, useUnmaskAnon } from "../hooks/use-moderation";
 import type { AnonPost, AnonRejectReason } from "../types";
 import { ActionDialog, FieldLabel } from "./shared";
 import { useUnmaskGate } from "./unmask-gate";
+import { ref, REJECT_REASON_LABEL, UNMASK_MIN_JUSTIFICATION, WHY_OPTIONS } from "../data/labels";
 
 type Open =
   | { kind: "approve" | "reject"; posts: AnonPost[]; onDone?: () => void }
@@ -87,7 +86,7 @@ export function useAnonActions() {
             onSuccess: (n) => {
               toast({
                 tone: "success",
-                title: one ? `${one.id} is live` : `${n} ${n === 1 ? "post" : "posts"} published`,
+                title: one ? `${ref(one)} is live` : `${n} ${n === 1 ? "post" : "posts"} published`,
                 description: one ? `Published anonymously in ${one.space}. Written to the action log.` : n < ids.length ? `${ids.length - n} were already decided.` : "Each one written to the action log",
               });
               done();
@@ -127,7 +126,7 @@ export function useAnonActions() {
             { ids, reason, note: note.trim() },
             {
               onSuccess: (n) => {
-                toast({ tone: "success", title: one ? `${one.id} rejected` : `${n} ${n === 1 ? "post" : "posts"} rejected`, description: `Reason given: ${REJECT_REASON_LABEL[reason]}` });
+                toast({ tone: "success", title: one ? `${ref(one)} rejected` : `${n} ${n === 1 ? "post" : "posts"} rejected`, description: `Reason given: ${REJECT_REASON_LABEL[reason]}` });
                 done();
               },
               onError: fail,
@@ -163,7 +162,7 @@ export function useAnonActions() {
           one &&
           resources.mutate(one.id, {
             onSuccess: () => {
-              toast({ tone: "success", icon: LifeBuoy, title: "Resources sent", description: `${one.id} · sent privately, still waiting for a decision` });
+              toast({ tone: "success", icon: LifeBuoy, title: "Resources sent", description: `${ref(one)} · sent privately, still waiting for a decision` });
               done();
             },
             onError: fail,
@@ -203,9 +202,9 @@ export function useAnonActions() {
             { id: one.id, why, message: decide.trim(), mfaToken },
             {
               onSuccess: (entry) => {
-                toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${one.id}, written to the action log. Ifedayo has been emailed.` });
+                toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${ref(one)}, written to the action log. The Owner has been emailed.` });
                 setOpen(null);
-                router.push(`/community/moderation/log?entry=${entry.id}`);
+                router.push(entry.entryId ? `/community/moderation/log?entry=${encodeURIComponent(entry.entryId)}` : "/community/moderation/log?group=unmasks");
               },
               onError: fail,
             }

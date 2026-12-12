@@ -4,8 +4,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { contentService, replyService, type RemovedReply } from "../api/content.service";
-import type { ContentFilters, ContentInput, PublishMode, RemoveReason, ReplySort } from "../types";
+import { contentService, replyService } from "@/services/content.service";
+import { AUDIENCE } from "../data/mock";
+import type { ContentAccess, ContentFilters, ContentInput, PublishMode, RemoveReason, Reply, ReplySort } from "../types";
 
 export const contentKeys = {
   all: ["content"] as const,
@@ -14,7 +15,14 @@ export const contentKeys = {
   item: (id: string) => [...contentKeys.all, "item", id] as const,
   insights: (id: string) => [...contentKeys.all, "insights", id] as const,
   replies: (id: string, limit: number, sort: ReplySort) => [...contentKeys.all, "replies", id, limit, sort] as const,
+  audience: () => [...contentKeys.all, "audience"] as const,
 };
+
+/** Members each access option reaches, from `GET /admin/content/audience` (design numbers until it loads). */
+export function useAudience(): Record<ContentAccess, number> {
+  const { data } = useQuery({ queryKey: contentKeys.audience(), queryFn: ({ signal }) => contentService.audience(signal), staleTime: 5 * 60_000 });
+  return { ...AUDIENCE, ...data };
+}
 
 export const useContentStats = () =>
   useQuery({ queryKey: contentKeys.stats(), queryFn: () => contentService.getStats() });
@@ -72,12 +80,11 @@ export const useReplies = (contentId: string, limit: number, sort: ReplySort, en
     enabled,
   });
 
-export const usePostReply = () =>
-  useContentMutation((v: { contentId: string; body: string; imageUrl?: string }) => replyService.post(v.contentId, v.body, v.imageUrl));
-export const useRespondToReply = () => useContentMutation((v: { replyId: string; body: string }) => replyService.respond(v.replyId, v.body));
-export const usePinReply = () => useContentMutation((v: { id: string; pinned: boolean }) => replyService.pin(v.id, v.pinned));
+export const usePostReply = () => useContentMutation((v: { contentId: string; body: string }) => replyService.post(v.contentId, v.body));
+export const useRespondToReply = () =>
+  useContentMutation((v: { contentId: string; replyId: string; body: string }) => replyService.respond(v.contentId, v.replyId, v.body));
+export const usePinReply = () => useContentMutation((v: { reply: Reply; pinned: boolean }) => replyService.pin(v.reply.contentId, v.reply.id, v.pinned));
 export const useRemoveReply = () =>
-  useContentMutation((v: { id: string; reason?: RemoveReason; warn?: boolean }) => replyService.remove(v.id, { reason: v.reason, warn: v.warn }));
-export const useRestoreReply = () => useContentMutation((v: RemovedReply) => replyService.restore(v));
-export const useWarnMember = () => useContentMutation((v: { id: string; reason: RemoveReason }) => replyService.warn(v.id, v.reason));
-export const useKeepReply = () => useContentMutation((id: string) => replyService.keep(id));
+  useContentMutation((v: { reply: Reply; reason?: RemoveReason; warn?: boolean }) => replyService.remove(v.reply, { reason: v.reason, warn: v.warn }));
+export const useWarnMember = () => useContentMutation((v: { reply: Reply; reason: string }) => replyService.warn(v.reply, v.reason));
+export const useKeepReply = () => useContentMutation((reply: Reply) => replyService.keep(reply));

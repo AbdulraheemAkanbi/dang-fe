@@ -342,7 +342,8 @@ export function ContentScreen() {
             align="end"
             options={[
               { value: "", label: "All groups" },
-              ...GROUPS.map((g, i) => ({ value: g, label: g, count: data?.groupCounts[g], divider: i === 0 })),
+              // The design's groups, plus any others the API reports.
+              ...[...new Set([...GROUPS, ...Object.keys(data?.groupCounts ?? {})])].filter(Boolean).map((g, i) => ({ value: g, label: g, count: data?.groupCounts[g] ?? 0, divider: i === 0 })),
             ]}
           />
           <OptionPicker
@@ -355,7 +356,7 @@ export function ContentScreen() {
             align="end"
             options={[
               { value: "", label: "Any series" },
-              ...SERIES.map((x, i) => ({ value: x, label: x, count: data?.seriesCounts[x], divider: i === 0 })),
+              ...[...new Set([...SERIES, ...Object.keys(data?.seriesCounts ?? {})])].filter(Boolean).map((x, i) => ({ value: x, label: x, count: data?.seriesCounts[x] ?? 0, divider: i === 0 })),
             ]}
           />
         </div>

@@ -396,7 +396,8 @@ export const reportReasonListSchema = listOf(reportReasonSchema).transform((list
 
 /* ---------- Data ---------- */
 
-export const EXPORT_SECTIONS = ["members", "posts", "events", "payments"] as const;
+/** The API's names: profiles = members, engagement = likes, RSVPs and attendance. */
+export const EXPORT_SECTIONS = ["profiles", "posts", "engagement", "payments"] as const;
 export type ExportSection = (typeof EXPORT_SECTIONS)[number];
 
 /** `CreateExportDto`. Dates are ISO; omit for "all time". */
@@ -809,3 +810,241 @@ export const adminAuditSchema = z
       entries: entries.data,
     };
   });
+
+/* ---------- Loose readers (undocumented responses) ---------- */
+
+type Loose = Record<string, unknown>;
+const at = (o: unknown, path: string): unknown => path.split(".").reduce<unknown>((cur, k) => (isRecord(cur) ? cur[k] : undefined), o);
+function text(o: unknown, ...paths: string[]): string | undefined {
+  for (const p of paths) {
+    const v = at(o, p);
+    if (typeof v === "string" && v.trim()) return v;
+    if (typeof v === "number") return String(v);
+  }
+  return undefined;
+}
+function count(o: unknown, ...paths: string[]): number | undefined {
+  for (const p of paths) {
+    const v = at(o, p);
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    if (typeof v === "string" && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  }
+  return undefined;
+}
+const unwrap = (v: unknown): Loose => (isRecord(v) && isRecord(v.data) ? v.data : isRecord(v) ? v : {});
+function rowsOf(v: unknown, ...paths: string[]): unknown[] {
+  for (const p of [...paths, "items", "data", "results", "rows"]) {
+    const x = at(v, p);
+    if (Array.isArray(x)) return x;
+  }
+  return Array.isArray(v) ? v : [];
+}
+
+/* ---------- Export estimate ---------- */
+
+export interface ExportEstimate {
+  members: number;
+  /** Rows per section. */
+  rows: Partial<Record<ExportSection, number>>;
+  /** Rough size, as the API words it ("about 4 MB") or worked out from bytes. */
+  sizeLabel?: string;
+}
+
+function bytesLabel(n: number | undefined): string | undefined {
+  if (n === undefined) return undefined;
+  if (n < 1024) return `${n} bytes`;
+  if (n < 1024 ** 2) return `about ${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n < 1024 ** 3) return `about ${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
+  return `about ${(n / 1024 ** 3).toFixed(1)} GB`;
+}
+
+export const exportEstimateSchema = z.unknown().transform((raw): ExportEstimate => {
+  const v = unwrap(raw);
+  const src = at(v, "rows") ?? at(v, "sections") ?? at(v, "rowsPerSection") ?? {};
+  const rows: ExportEstimate["rows"] = {};
+  if (Array.isArray(src)) {
+    for (const e of src) {
+      const k = text(e, "section", "key", "name") as ExportSection | undefined;
+      const n = count(e, "rows", "count");
+      if (k && n !== undefined) rows[k] = n;
+    }
+  } else if (isRecord(src)) {
+    for (const [k, n] of Object.entries(src)) {
+      const c = typeof n === "number" ? n : count(n, "rows", "count");
+      if (c !== undefined) rows[k as ExportSection] = c;
+    }
+  }
+  return {
+    members: count(v, "members", "memberCount", "profiles") ?? rows.profiles ?? 0,
+    rows,
+    sizeLabel: text(v, "sizeLabel", "approxSize", "estimatedSize") ?? bytesLabel(count(v, "sizeBytes", "approxBytes", "estimatedBytes", "bytes")),
+  };
+});
+
+/* ---------- Member import ---------- */
+
+/** One CSV row, in the API's field names. */
+export interface ImportRowInput {
+  email?: string;
+  name?: string;
+  handle?: string;
+  /** FREE, BABY, BOSS or LEADER (or the label). Empty = Free. */
+  plan?: string;
+  city?: string;
+  country?: string;
+  industry?: string;
+}
+
+export interface ImportInput {
+  rows: ImportRowInput[];
+  /** Email each new member a welcome with a temporary password. Default true. */
+  sendEmails?: boolean;
+}
+
+export type ImportRowOutcome = "create" | "skip" | "error";
+
+export interface ImportRowReport {
+  /** 1-based row number in the file. */
+  row: number;
+  email?: string;
+  outcome: ImportRowOutcome;
+  /** Why it was skipped or failed, or a warning (e.g. "handle taken, dropped"). */
+  message?: string;
+}
+
+export interface ImportSummary {
+  total: number;
+  created: number;
+  skipped: number;
+  failed: number;
+  rows: ImportRowReport[];
+}
+
+function outcomeOf(v: string | undefined): ImportRowOutcome {
+  const l = (v ?? "").toLowerCase();
+  if (/skip|exist|duplicate/.test(l)) return "skip";
+  if (/error|invalid|fail|reject/.test(l)) return "error";
+  return "create";
+}
+
+function toRowReport(v: unknown, i: number): ImportRowReport {
+  const messages = at(v, "warnings") ?? at(v, "errors") ?? at(v, "messages");
+  return {
+    row: count(v, "row", "rowNumber", "index", "line") ?? i + 1,
+    email: text(v, "email", "input.email"),
+    outcome: outcomeOf(text(v, "outcome", "result", "status", "action")),
+    message: text(v, "message", "reason", "error") ?? (Array.isArray(messages) ? messages.map(String).join("; ") || undefined : undefined),
+  };
+}
+
+function toSummary(v: unknown): ImportSummary {
+  const s = at(v, "summary") ?? at(v, "counts") ?? v;
+  const rows = rowsOf(v, "rows", "report", "results", "preview").map(toRowReport);
+  const tally = (o: ImportRowOutcome) => rows.filter((r) => r.outcome === o).length;
+  return {
+    total: count(s, "total", "rows", "totalRows") ?? rows.length,
+    created: count(s, "created", "willCreate", "toCreate", "new", "imported") ?? tally("create"),
+    skipped: count(s, "skipped", "willSkip", "existing", "duplicates") ?? tally("skip"),
+    failed: count(s, "failed", "invalid", "errors", "errorCount") ?? tally("error"),
+    rows,
+  };
+}
+
+export const importPreviewSchema = z.unknown().transform((v) => toSummary(unwrap(v)));
+
+export type ImportStatus = "queued" | "running" | "done" | "failed";
+
+export interface DataImport extends ImportSummary {
+  id: string;
+  status: ImportStatus;
+  createdAt: string;
+  finishedAt?: string;
+  by: StaffPerson | null;
+}
+
+function importStatus(v: string | undefined): ImportStatus {
+  const l = (v ?? "").toLowerCase();
+  if (/fail|error/.test(l)) return "failed";
+  if (/done|complete|finish|succe/.test(l)) return "done";
+  if (/run|process|progress/.test(l)) return "running";
+  return "queued";
+}
+
+export function toImport(raw: unknown): DataImport {
+  const v = unwrap(raw);
+  const person = at(v, "createdBy") ?? at(v, "requestedBy") ?? at(v, "admin");
+  return {
+    ...toSummary(v),
+    id: text(v, "id", "importId") ?? "",
+    status: importStatus(text(v, "status")),
+    createdAt: text(v, "createdAt", "startedAt") ?? new Date(0).toISOString(),
+    finishedAt: text(v, "finishedAt", "completedAt"),
+    by: isRecord(person) ? toPerson(rawPerson.safeParse(person).data) : null,
+  };
+}
+
+export const dataImportSchema = z.unknown().transform(toImport);
+export const dataImportListSchema = z.unknown().transform((v) => rowsOf(v, "imports").map(toImport));
+
+/* ---------- Branding ---------- */
+
+export interface Branding {
+  /** #RRGGBB */
+  primaryColor: string;
+  logoUrl?: string;
+  iconUrl?: string;
+}
+
+export interface UpdateBrandingInput {
+  primaryColor?: string;
+  /** A confirmed BRANDING_IMAGE upload id; null removes the logo. */
+  logoUploadId?: string | null;
+  iconUploadId?: string | null;
+}
+
+export const brandingSchema = z.unknown().transform((raw): Branding => {
+  const v = unwrap(raw);
+  return {
+    primaryColor: text(v, "primaryColor", "primaryColour", "color", "brandColor") ?? "#7c3aed",
+    logoUrl: text(v, "logoUrl", "logo.url", "logoUpload.url", "logo"),
+    iconUrl: text(v, "iconUrl", "appIconUrl", "icon.url", "iconUpload.url", "icon"),
+  };
+});
+
+/* ---------- Crisis keywords ---------- */
+
+export const CRISIS_CATEGORIES = ["HOPELESSNESS", "SELF_HARM", "UNSAFE_AT_HOME"] as const;
+export type CrisisCategory = (typeof CRISIS_CATEGORIES)[number];
+export type KeywordStrength = "STRONG" | "MODERATE";
+
+export interface CrisisKeyword {
+  id: string;
+  /** Stored normalised: lowercase, no punctuation. */
+  phrase: string;
+  category: CrisisCategory;
+  /** STRONG phrases are clear on their own; MODERATE ones need company. */
+  strength: KeywordStrength;
+  isActive: boolean;
+}
+
+export interface CrisisKeywordInput {
+  phrase: string;
+  category: CrisisCategory;
+  strength?: KeywordStrength;
+}
+
+const toKeyword = (v: unknown): CrisisKeyword => {
+  const cat = (text(v, "category") ?? "").toUpperCase();
+  return {
+    id: text(v, "id") ?? "",
+    phrase: text(v, "phrase", "keyword", "text") ?? "",
+    category: (CRISIS_CATEGORIES as readonly string[]).includes(cat) ? (cat as CrisisCategory) : "HOPELESSNESS",
+    strength: (text(v, "strength") ?? "").toUpperCase() === "STRONG" ? "STRONG" : "MODERATE",
+    isActive: (at(v, "isActive") ?? at(v, "active") ?? at(v, "enabled")) !== false,
+  };
+};
+
+export const crisisKeywordSchema = z.unknown().transform((v) => toKeyword(unwrap(v)));
+export const crisisKeywordListSchema = z.unknown().transform((v) =>
+  rowsOf(v, "keywords", "phrases").map(toKeyword).sort((a, b) => a.phrase.localeCompare(b.phrase))
+);

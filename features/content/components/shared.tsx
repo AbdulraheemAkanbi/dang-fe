@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { ACCESS_SHORT, AUDIENCE, GROUP_STYLE, TYPE_LABEL } from "../data/mock";
+import { ACCESS_SHORT, GROUP_STYLE, TYPE_LABEL } from "../data/mock";
 import {
   useDeleteContent,
   useDuplicateContent,
   usePinContent,
   usePublishContent,
+  useAudience,
   useUnpublishContent,
 } from "../hooks/use-content";
 import type {
@@ -284,6 +285,7 @@ export function ContentConfirm({
 export function useContentActions() {
   const toast = useToastStore((s) => s.push);
   const publish = usePublishContent();
+  const audience = useAudience();
   const unpublish = useUnpublishContent();
   const pin = usePinContent();
   const duplicate = useDuplicateContent();
@@ -305,7 +307,7 @@ export function useContentActions() {
           tone: "success",
           title: "Published",
           description: saved.push
-            ? `Live on Dang Hub, push sent to ${AUDIENCE[saved.access].toLocaleString("en-NG")} members`
+            ? `Live on Dang Hub, push sent to ${audience[saved.access].toLocaleString("en-NG")} members`
             : "Live on Dang Hub",
         });
       else

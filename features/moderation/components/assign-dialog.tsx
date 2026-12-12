@@ -6,7 +6,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { ME_ID, MODERATORS } from "../data/mock";
+import { useModerators } from "../hooks/use-moderation";
 
 interface AssignDialogProps {
   open: boolean;
@@ -35,6 +35,7 @@ function AssignBody({ ids, currentId, load = {}, pending, onCancel, onConfirm }:
   const [pick, setPick] = useState<string>(currentId ?? "");
   const single = ids.length === 1;
   const unchanged = single && pick === currentId;
+  const { list, meId } = useModerators();
 
   return (
     <div className="p-6">
@@ -42,7 +43,7 @@ function AssignBody({ ids, currentId, load = {}, pending, onCancel, onConfirm }:
       <p className="mt-1 text-sm text-ink-muted">They’ll see {single ? "it" : "them"} under Assigned to me. Resolved cases are skipped.</p>
 
       <div role="radiogroup" aria-label="Admin" className="mt-5 space-y-2">
-        {MODERATORS.map((m) => {
+        {list.map((m) => {
           const on = pick === m.id;
           const open = load[m.id] ?? 0;
           return (
@@ -61,7 +62,7 @@ function AssignBody({ ids, currentId, load = {}, pending, onCancel, onConfirm }:
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-ink">
                   {m.name}
-                  {m.id === ME_ID && <span className="font-normal text-ink-subtle"> (you)</span>}
+                  {m.id === meId && <span className="font-normal text-ink-subtle"> (you)</span>}
                   {m.id === currentId && <span className="font-normal text-ink-subtle"> · assigned now</span>}
                 </span>
                 <span className="block truncate text-xs text-ink-subtle">{m.role}</span>
