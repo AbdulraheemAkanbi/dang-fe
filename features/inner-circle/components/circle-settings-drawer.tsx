@@ -8,8 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { createId } from "@/lib/id";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { useChat, useCircleSettings, useInnerCircleUi, useUpdateCircleSettings } from "../hooks/use-inner-circle";
+import { useCircleChat, useCircleSettings, useInnerCircleUi, useUpdateCircleSettings } from "../hooks/use-inner-circle";
 import type { CirclePrivacy, CircleSettings } from "../types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -26,6 +27,10 @@ const PRIVACY: { value: CirclePrivacy; title: string; hint: string; Icon: typeof
   { value: "invite", title: "Invite only", hint: "Hidden from search; join by invite link", Icon: ShieldCheck },
 ];
 
+/** Only the fields that changed, so a save doesn't rewrite the rules nobody touched. */
+const changes = (a: CircleSettings, b: CircleSettings): Partial<CircleSettings> =>
+  Object.fromEntries(Object.entries(b).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(a[k as keyof CircleSettings])));
+
 /** Inner Circle settings drawer, opened from the chat header gear and the Chats menu. */
 export function CircleSettingsDrawer() {
   const open = useInnerCircleUi((s) => s.settingsOpen);
@@ -41,14 +46,13 @@ export function CircleSettingsDrawer() {
 function Body({ initial, onClose }: { initial: CircleSettings; onClose: () => void }) {
   const toast = useToastStore((s) => s.push);
   const save = useUpdateCircleSettings();
-  const { data: chat } = useChat();
+  const { summary: chat } = useCircleChat();
   const [d, setD] = useState(initial);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const photoRef = useRef<HTMLInputElement>(null);
   const set = (p: Partial<CircleSettings>) => setD((x) => ({ ...x, ...p }));
   const dirty = JSON.stringify(d) !== JSON.stringify(initial);
-  const media = d.allowMedia && d.allowLinks;
 
   const addGuideline = () => {
     const text = draft.trim();
@@ -58,8 +62,8 @@ function Body({ initial, onClose }: { initial: CircleSettings; onClose: () => vo
   };
 
   const perms: { label: string; on: boolean; change: (on: boolean) => void }[] = [
-    { label: "Members can send photos, docs & links", on: media, change: (on) => set({ allowMedia: on, allowLinks: on }) },
-    { label: "Members can start audio rooms", on: d.audioRooms === "all", change: (on) => set({ audioRooms: on ? "all" : "admins_hosts" }) },
+    { label: "Members can send photos, docs & links", on: d.canSendMedia, change: (canSendMedia) => set({ canSendMedia }) },
+    { label: "Members can start audio rooms", on: d.canStartAudio, change: (canStartAudio) => set({ canStartAudio }) },
     { label: "Members can invite others", on: d.canInvite, change: (canInvite) => set({ canInvite }) },
     { label: "Show member list to members", on: d.showMemberList, change: (showMemberList) => set({ showMemberList }) },
   ];
@@ -124,7 +128,7 @@ function Body({ initial, onClose }: { initial: CircleSettings; onClose: () => vo
                 const f = e.target.files?.[0];
                 e.target.value = "";
                 if (!f) return;
-                if (f.size > 2 * 1024 * 1024) return toast({ tone: "error", title: "That photo is too big", description: "Pick one under 2 MB." });
+                if (f.size > 5 * 1024 * 1024) return toast({ tone: "error", title: "That photo is too big", description: "Pick one under 5 MB." });
                 const r = new FileReader();
                 r.onload = () => set({ photoUrl: String(r.result) });
                 r.readAsDataURL(f);
@@ -231,12 +235,12 @@ function Body({ initial, onClose }: { initial: CircleSettings; onClose: () => vo
           disabled={!dirty}
           loading={save.isPending}
           onClick={() =>
-            save.mutate(d, {
+            save.mutate(changes(initial, d), {
               onSuccess: () => {
                 toast({ tone: "success", title: "Circle settings saved", description: "Members see the changes straight away." });
                 onClose();
               },
-              onError: (e) => toast({ tone: "error", title: "Couldn’t save", description: e instanceof Error ? e.message : "Please try again." }),
+              onError: (e) => toast({ tone: "error", title: "Couldn’t save", description: errorMessage(e) }),
             })
           }
         >

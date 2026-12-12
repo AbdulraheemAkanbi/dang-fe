@@ -1,14 +1,15 @@
 "use client";
 
-import { CalendarDays, ChevronDown, FileDown, Home } from "lucide-react";
+import { FileDown, Home } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { TabNav, type TabNavItem } from "@/components/ui/tab-nav";
+import { errorMessage } from "@/services/core/api-error";
+import { innerCircleService } from "@/services/inner-circle.service";
 import { useToastStore } from "@/stores/toast-store";
-import { innerCircleService } from "../api/inner-circle.service";
 import { useInnerCircleUi } from "../hooks/use-inner-circle";
-import type { RangePreset } from "../types";
+import type { IcMember } from "../types";
 import { CircleSettingsDrawer } from "./circle-settings-drawer";
 import { CreateMeetingDrawer } from "./create-meeting-drawer";
 import { StrikesDrawer } from "./strikes-drawer";
@@ -20,12 +21,6 @@ const TABS: readonly TabNavItem[] = [
   { label: "Members", href: "/community/inner-circle/members" },
   { label: "Rules", href: "/community/inner-circle/rules" },
 ];
-
-const RANGE_LABEL: Record<RangePreset, string> = {
-  "7d": "last 7 days",
-  "30d": "last 30 days",
-  "90d": "last 90 days",
-};
 
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -42,26 +37,26 @@ const csvCell = (v: string | number) => {
 };
 
 export function InnerCircleShell({ children }: { children: ReactNode }) {
-  const { range, setRange, meetingOpen, editingMeetingId, setMeetingOpen } = useInnerCircleUi();
+  const { meetingOpen, editingMeetingId, setMeetingOpen } = useInnerCircleUi();
   const toast = useToastStore((s) => s.push);
   const stamp = () => new Date().toISOString().slice(0, 10);
 
   const exportMembers = async () => {
-    const list = await innerCircleService.listMembers({ search: "", status: "all", sort: "name", page: 1, pageSize: 10_000 });
-    const rows = list.items.map((m) =>
-      [m.name, `@${m.username}`, m.memberId, m.joinedAt.slice(0, 10), m.engagement, m.status].map(csvCell).join(",")
-    );
-    download(`inner-circle-members-${stamp()}.csv`, ["Name,Username,Member ID,Joined,Engagement %,Status", ...rows].join("\n"), "text/csv;charset=utf-8");
-    toast({ tone: "success", title: "Members exported", description: `${rows.length} members` });
-  };
-
-  const exportChat = async () => {
-    const messages = await innerCircleService.listMessages();
-    const lines = messages.map(
-      (m) => `[${new Date(m.at).toLocaleString("en-GB", { timeZone: "Africa/Lagos" })}] ${m.author.name}: ${m.body || (m.imageUrl ? "(image)" : "")}${m.attachments.length ? ` [${m.attachments.map((a) => a.label).join(", ")}]` : ""}`
-    );
-    download(`inner-circle-chat-${stamp()}.txt`, lines.join("\n"), "text/plain;charset=utf-8");
-    toast({ tone: "success", title: "Conversation exported", description: `${lines.length} messages` });
+    try {
+      const all: IcMember[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const list = await innerCircleService.listMembers({ search: "", status: "all", sort: "name", page, pageSize: 100 });
+        all.push(...list.items);
+        if (page >= list.totalPages || list.items.length === 0) break;
+      }
+      const rows = all.map((m) =>
+        [m.name, m.username ? `@${m.username}` : "", m.memberId, m.joinedAt.slice(0, 10), m.engagement, m.status, m.circleAdmin ? "yes" : "", m.strikes].map(csvCell).join(",")
+      );
+      download(`inner-circle-members-${stamp()}.csv`, ["Name,Username,Member ID,Joined,Engagement %,Status,Circle admin,Strikes", ...rows].join("\n"), "text/csv;charset=utf-8");
+      toast({ tone: "success", title: "Members exported", description: `${rows.length} members` });
+    } catch (e) {
+      toast({ tone: "error", title: "Couldn’t export members", description: errorMessage(e) });
+    }
   };
 
   return (
@@ -78,35 +73,9 @@ export function InnerCircleShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
         <div className="flex items-center gap-2">
-          <DropdownMenu
-            label="Export"
-            width={220}
-            triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm text-ink hover:bg-surface-page"
-            trigger={
-              <>
-                <FileDown className="size-4" aria-hidden /> Export <ChevronDown className="size-4 text-ink-muted" aria-hidden />
-              </>
-            }
-            items={[
-              { id: "members", label: "Members (CSV)", onSelect: () => void exportMembers() },
-              { id: "chat", label: "Conversation (TXT)", onSelect: () => void exportChat() },
-            ]}
-          />
-          <DropdownMenu
-            label="Date range"
-            width={180}
-            triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm text-ink hover:bg-surface-page"
-            trigger={
-              <>
-                <CalendarDays className="size-4" aria-hidden /> {RANGE_LABEL[range]}
-              </>
-            }
-            items={(Object.keys(RANGE_LABEL) as RangePreset[]).map((r) => ({
-              id: r,
-              label: `${RANGE_LABEL[r][0]?.toUpperCase()}${RANGE_LABEL[r].slice(1)}${r === range ? " ✓" : ""}`,
-              onSelect: () => setRange(r),
-            }))}
-          />
+          <Button variant="outline" leftIcon={<FileDown className="size-4" aria-hidden />} onClick={() => void exportMembers()}>
+            Export members
+          </Button>
         </div>
       </div>
       <TabNav items={TABS} ariaLabel="Inner Circle sections" />

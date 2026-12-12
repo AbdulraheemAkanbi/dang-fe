@@ -1,13 +1,14 @@
 "use client";
 
-import { Bookmark, CalendarDays, MessageCircle, Repeat2, Send } from "lucide-react";
+import { CalendarDays, Send } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { LikeButton, useLikeToggle } from "@/components/ui/like-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/cn";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { useToggleMeetingReminder, useToggleMeetingLike } from "../hooks/use-inner-circle";
+import { useRemindMeeting } from "../hooks/use-inner-circle";
 import type { Meeting } from "../types";
 
 const TZ = "Africa/Lagos";
@@ -36,31 +37,54 @@ export function AvatarRow({ urls, size = "size-6" }: { urls: readonly string[]; 
   );
 }
 
+/** Re-sends the reminder to everyone who tapped "Remind me" (asks first: it notifies members). */
 export function RemindButton({ meeting, className }: { meeting: Meeting; className?: string }) {
-  const toggle = useToggleMeetingReminder();
+  const remind = useRemindMeeting();
   const toast = useToastStore((s) => s.push);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState("");
   return (
-    <Button
-      size="sm"
-      variant={meeting.reminded ? "outline-brand" : "primary"}
-      loading={toggle.isPending}
-      aria-pressed={meeting.reminded}
-      className={cn("rounded-full px-4", className)}
-      onClick={() =>
-        toggle.mutate(meeting.id, {
-          onSuccess: () =>
-            toast({
-              tone: "success",
-              title: meeting.reminded ? "Reminder removed" : "Reminder set",
-              description: meeting.reminded ? undefined : `We’ll remind you before ${meeting.title}.`,
-            }),
-        })
-      }
-    >
-      {meeting.reminded ? "Reminder on" : "Remind Me"}
-    </Button>
+    <>
+      <Button size="sm" className={cn("rounded-full px-4", className)} onClick={() => setOpen(true)} disabled={meeting.interested === 0} title={meeting.interested === 0 ? "Nobody has asked for a reminder yet" : undefined}>
+        Remind them
+      </Button>
+      <ConfirmDialog
+        open={open}
+        tone="primary"
+        title={`Remind ${meeting.interested} ${meeting.interested === 1 ? "member" : "members"}?`}
+        description={`Everyone who tapped “Remind me” on ${meeting.title} gets a notification now.`}
+        confirmLabel="Send reminder"
+        loading={remind.isPending}
+        onCancel={() => setOpen(false)}
+        onConfirm={() =>
+          remind.mutate(
+            { id: meeting.id, message },
+            {
+              onSuccess: () => {
+                toast({ tone: "success", title: "Reminder sent", description: meeting.title });
+                setOpen(false);
+                setMessage("");
+              },
+              onError: (e) => toast({ tone: "error", title: "Couldn’t send the reminder", description: errorMessage(e) }),
+            }
+          )
+        }
+      >
+        <textarea
+          rows={2}
+          maxLength={500}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="Add a short message (optional)"
+          aria-label="Reminder message"
+          className="block w-full resize-none rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-brand-500"
+        />
+      </ConfirmDialog>
+    </>
   );
 }
+
+const STATUS_LABEL: Record<Meeting["status"], string> = { live: "Live", upcoming: "Upcoming", past: "Ended", draft: "Draft", cancelled: "Cancelled" };
 
 /** Feature card used on Overview ("Upcoming circle session") and the Meetings tab. */
 export function MeetingHighlight({ meeting, label }: { meeting: Meeting; label?: string }) {
@@ -85,7 +109,7 @@ export function MeetingHighlight({ meeting, label }: { meeting: Meeting; label?:
           <AvatarRow urls={meeting.interestedAvatars} />
           {meeting.interested} Interested
         </span>
-        {!live && <RemindButton meeting={meeting} />}
+        {meeting.status === "upcoming" && <RemindButton meeting={meeting} />}
       </div>
     </div>
   );
@@ -99,7 +123,7 @@ function shortGap(iso: string, now: number) {
   return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
-/** Post-style card on the Meetings & Sessions tab. Live = magenta card, upcoming = lavender. */
+/** Post-style card on the Meetings & Sessions tab. Live = magenta card, the rest lavender. */
 export function MeetingPost({
   meeting,
   now,
@@ -107,7 +131,9 @@ export function MeetingPost({
   onSelect,
   menu,
   onJoin,
+  joining,
   onShare,
+  action,
 }: {
   meeting: Meeting;
   now: number;
@@ -115,12 +141,13 @@ export function MeetingPost({
   onSelect?: () => void;
   menu?: ReactNode;
   onJoin?: () => void;
+  joining?: boolean;
   onShare?: () => void;
+  /** Replaces the card's button (Publish on drafts, Recording on past sessions). */
+  action?: ReactNode;
 }) {
-  const toggleLike = useToggleMeetingLike();
-  const like = useLikeToggle({ liked: Boolean(meeting.liked), count: meeting.likes, toggle: () => toggleLike.mutateAsync(meeting.id) });
-  const [saved, setSaved] = useState(false);
   const live = meeting.status === "live";
+  const faded = meeting.status === "cancelled" || meeting.status === "past";
   return (
     <article
       onClick={onSelect}
@@ -136,13 +163,18 @@ export function MeetingPost({
           <div className="flex items-center justify-between gap-2">
             <p className="text-[15px] font-medium text-ink">{meeting.hostName}</p>
             <span className="flex items-center gap-1 text-sm text-ink-subtle" onClick={(e) => e.stopPropagation()}>
-              <span title={live ? "Since it started" : "Until it starts"}>{shortGap(meeting.startsAt, now)}</span>
+              {(live || meeting.status === "upcoming") && <span title={live ? "Since it started" : "Until it starts"}>{shortGap(meeting.startsAt, now)}</span>}
               {menu}
             </span>
           </div>
-          <div className={cn("mt-2 rounded-2xl p-4", live ? "bg-[#cc4fe3] text-white" : "border border-brand-100 bg-brand-50")}>
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white", live ? "bg-danger" : "bg-brand-500")}>
-              <span className="size-1.5 rounded-full bg-white" /> {live ? "Live" : "Upcoming"}
+          <div className={cn("mt-2 rounded-2xl p-4", live ? "bg-[#cc4fe3] text-white" : faded ? "border border-line bg-surface-page" : "border border-brand-100 bg-brand-50")}>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white",
+                live ? "bg-danger" : faded ? "bg-ink-muted" : meeting.status === "draft" ? "bg-ink" : "bg-brand-500"
+              )}
+            >
+              <span className="size-1.5 rounded-full bg-white" /> {STATUS_LABEL[meeting.status]}
             </span>
             <button
               type="button"
@@ -161,40 +193,31 @@ export function MeetingPost({
                 <CalendarDays className="size-3.5" aria-hidden /> {meetingWhen(meeting.startsAt)}
               </span>
             )}
+            {meeting.cancelReason && <span className="mt-1 block text-xs text-ink-muted">Cancelled: {meeting.cancelReason}</span>}
             <span className="mt-3 flex items-center justify-between gap-3">
               <span className={cn("flex items-center gap-2 text-xs", live ? "text-white/90" : "text-ink-muted")}>
                 <AvatarRow urls={meeting.interestedAvatars} />
                 {live ? `${meeting.listening ?? 0} Listening` : `${meeting.interested} Interested`}
               </span>
               <span onClick={(e) => e.stopPropagation()}>
-                {live ? (
-                  <Button size="sm" className="rounded-full bg-white/20 px-4 text-white hover:bg-white/30" onClick={onJoin}>
-                    Join Live
-                  </Button>
-                ) : (
-                  <RemindButton meeting={meeting} />
-                )}
+                {action ??
+                  (live ? (
+                    <Button size="sm" loading={joining} className="rounded-full bg-white/20 px-4 text-white hover:bg-white/30" onClick={onJoin}>
+                      Join Live
+                    </Button>
+                  ) : meeting.status === "upcoming" ? (
+                    <RemindButton meeting={meeting} />
+                  ) : null)}
               </span>
             </span>
           </div>
-          <div className="mt-3 flex items-center gap-4 text-ink" onClick={(e) => e.stopPropagation()}>
-            <LikeButton liked={like.liked} onClick={like.onClick} label="meeting" />
-            <span className="flex items-center gap-4" aria-hidden>
-              <MessageCircle className="size-5" />
-              <Repeat2 className="size-5" />
-            </span>
-            <span className="ml-auto flex items-center gap-3">
-              <button type="button" onClick={() => setSaved(!saved)} aria-pressed={saved} aria-label={saved ? "Remove bookmark" : "Bookmark"} className="rounded p-0.5 hover:bg-black/5">
-                <Bookmark className={cn("size-5", saved && "fill-current text-brand-500")} aria-hidden />
-              </button>
-              <button type="button" onClick={onShare} aria-label="Share the session link" className="rounded p-0.5 hover:bg-black/5">
+          {onShare && meeting.status !== "draft" && meeting.status !== "cancelled" && (
+            <div className="mt-3 flex items-center justify-end text-ink" onClick={(e) => e.stopPropagation()}>
+              <button type="button" onClick={onShare} aria-label="Copy the session link" className="rounded p-0.5 hover:bg-black/5">
                 <Send className="size-5" aria-hidden />
               </button>
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-ink-muted">
-            {meeting.replies} replies • {like.count} {like.count === 1 ? "Like" : "Likes"}
-          </p>
+            </div>
+          )}
         </div>
       </div>
     </article>
