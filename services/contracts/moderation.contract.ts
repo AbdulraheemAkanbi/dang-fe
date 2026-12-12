@@ -46,7 +46,7 @@ type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Reads `a.b.c` from a loose object. */
-function at(o: unknown, path: string): unknown {
+export function at(o: unknown, path: string): unknown {
   let cur: unknown = o;
   for (const part of path.split(".")) {
     if (!isObj(cur)) return undefined;
@@ -76,7 +76,7 @@ export function num(o: unknown, ...paths: string[]): number | undefined {
   return undefined;
 }
 
-function bool(o: unknown, ...paths: string[]): boolean | undefined {
+export function bool(o: unknown, ...paths: string[]): boolean | undefined {
   for (const p of paths) {
     const v = at(o, p);
     if (typeof v === "boolean") return v;
@@ -99,12 +99,12 @@ export function rows(v: unknown, ...paths: string[]): unknown[] {
 }
 
 /** The object itself, or what it wraps in `data`. */
-const body = (v: unknown): Obj => (isObj(v) && isObj(v.data) && !Array.isArray(v.data) ? v.data : isObj(v) ? v : {});
+export const body = (v: unknown): Obj => (isObj(v) && isObj(v.data) && !Array.isArray(v.data) ? v.data : isObj(v) ? v : {});
 
 const lower = (v: string | undefined) => v?.toLowerCase().replace(/[\s-]+/g, "_");
 
 /** `{ SUPER_ADMIN: 1 }`, `[{ key, count }]` or `[{ value, count }]` → a plain record keyed by the transformed key. */
-function countsOf(v: unknown, key: (k: string) => string = (k) => k): Record<string, number> {
+export function countsOf(v: unknown, key: (k: string) => string = (k) => k): Record<string, number> {
   const out: Record<string, number> = {};
   if (Array.isArray(v)) {
     for (const e of v) {
@@ -128,7 +128,7 @@ export interface PageInfo {
   totalPages: number;
 }
 
-function pageInfo(v: unknown, count: number): PageInfo {
+export function pageInfo(v: unknown, count: number): PageInfo {
   const page = num(v, "page", "meta.page", "pagination.page") ?? 1;
   const pageSize = num(v, "pageSize", "limit", "meta.pageSize", "meta.limit", "pagination.pageSize") ?? Math.max(count, 1);
   const totalItems = num(v, "total", "totalItems", "count", "meta.total", "meta.totalItems", "pagination.total") ?? count;
@@ -137,7 +137,7 @@ function pageInfo(v: unknown, count: number): PageInfo {
 }
 
 /** Facet counts live in `counts`, `tabCounts`, `facets.x` or `tabs`, depending on the endpoint. */
-function facet(v: unknown, ...names: string[]): unknown {
+export function facet(v: unknown, ...names: string[]): unknown {
   for (const n of names) {
     for (const p of [n, `counts.${n}`, `facets.${n}`, `meta.${n}`]) {
       const x = at(v, p);

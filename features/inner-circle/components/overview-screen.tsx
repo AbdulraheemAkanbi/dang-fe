@@ -1,12 +1,13 @@
 "use client";
 
-import { CalendarDays, Image as ImageIcon, MessageSquareText, Users } from "lucide-react";
+import { CalendarDays, Flag, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
 import { cn } from "@/lib/cn";
-import { useIcOverview, useInnerCircleUi, useSendMessage, useToggleReaction } from "../hooks/use-inner-circle";
+import { errorMessage } from "@/services/core/api-error";
+import { useCircleChat, useIcOverview, useInnerCircleUi, useSendMessage, useToggleReaction } from "../hooks/use-inner-circle";
 import type { IcStat } from "../types";
 import { Composer, MessageList } from "./chat";
 import { AvatarRow, MeetingHighlight, meetingWhen } from "./meeting-card";
@@ -15,8 +16,8 @@ import { MembersPanel } from "./members-panel";
 const STAT_STYLE: Record<IcStat["id"], { icon: typeof Users; tone: "brand" | "pink" | "success" | "warning" }> = {
   members: { icon: Users, tone: "brand" },
   sessions: { icon: CalendarDays, tone: "pink" },
-  messages: { icon: MessageSquareText, tone: "success" },
-  media: { icon: ImageIcon, tone: "warning" },
+  strikes: { icon: Flag, tone: "warning" },
+  pending: { icon: UserPlus, tone: "success" },
 };
 
 const ROW_TINT = ["bg-[#eeeef6]", "bg-[#fbf1f4]", "bg-[#eaf4f1]", "bg-[#eaf4f1]"] as const;
@@ -30,15 +31,21 @@ function ViewAll({ href }: { href: string }) {
 }
 
 export function OverviewScreen() {
-  const range = useInnerCircleUi((s) => s.range);
   const openMeeting = useInnerCircleUi((s) => s.setMeetingOpen);
   const send = useSendMessage();
   const react = useToggleReaction();
-  const { data, isPending } = useIcOverview(range);
+  const { data, isPending, error } = useIcOverview();
+  const chat = useCircleChat();
+  const recent = chat.messages.filter((m) => m.body || m.imageUrl).slice(-3);
+  const onReact = (messageId: string, emoji: string) => {
+    const mine = chat.messages.find((m) => m.id === messageId)?.reactions.find((r) => r.emoji === emoji)?.mine ?? false;
+    react.mutate({ messageId, emoji, on: !mine });
+  };
   const [first, ...rest] = data?.upcoming ?? [];
 
   return (
     <div className="space-y-5">
+      {error && <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">Couldn’t load the circle: {errorMessage(error)}</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {isPending
           ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-32" />)
@@ -49,7 +56,6 @@ export function OverviewScreen() {
                 value={s.value.toLocaleString("en-NG")}
                 icon={STAT_STYLE[s.id].icon}
                 tone={STAT_STYLE[s.id].tone}
-                trend={s.trend}
               />
             ))}
       </div>
@@ -61,7 +67,15 @@ export function OverviewScreen() {
             <ViewAll href="/community/inner-circle/conversations" />
           </div>
           <div className="space-y-5 p-5">
-            {data ? <MessageList messages={data.recent} onReact={(messageId, emoji) => react.mutate({ messageId, emoji })} /> : <Skeleton className="h-64" />}
+            {chat.isPending ? (
+              <Skeleton className="h-64" />
+            ) : chat.error ? (
+              <p className="py-10 text-center text-sm text-ink-subtle">Couldn’t open the circle chat: {errorMessage(chat.error)}</p>
+            ) : recent.length === 0 ? (
+              <p className="py-10 text-center text-sm text-ink-subtle">No messages yet.</p>
+            ) : (
+              <MessageList messages={recent} onReact={onReact} />
+            )}
             <Composer label="Message the Inner Circle" onSend={(input) => send.mutateAsync(input)} sending={send.isPending} onVideo={() => openMeeting(true)} />
           </div>
         </Card>
@@ -72,7 +86,7 @@ export function OverviewScreen() {
             <ViewAll href="/community/inner-circle/meetings" />
           </div>
           <div className="space-y-4 p-5">
-            {!data ? (
+            {isPending ? (
               <Skeleton className="h-80" />
             ) : !first ? (
               <p className="py-10 text-center text-sm text-ink-subtle">No sessions scheduled.</p>
@@ -91,7 +105,9 @@ export function OverviewScreen() {
                         <CalendarDays className="size-3.5" aria-hidden /> {meetingWhen(m.startsAt, true)}
                       </span>
                     </span>
-                    <AvatarRow urls={m.interestedAvatars.slice(0, 2)} />
+                    <span className="flex shrink-0 items-center gap-2 text-xs text-ink-muted">
+                      <AvatarRow urls={m.interestedAvatars.slice(0, 2)} /> {m.interested} interested
+                    </span>
                   </Link>
                 ))}
               </>
