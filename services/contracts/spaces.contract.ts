@@ -55,6 +55,12 @@ export const spaceSchema = z.object({
   createdById: z.string().nullish(),
   createdAt: z.string().nullish(),
   updatedAt: z.string().nullish(),
+  memberCount: z.number().nullish(),
+  moderatorCount: z.number().nullish(),
+  postsThisWeek: z.number().nullish(),
+  unreadCount: z.number().nullish(),
+  isMember: z.boolean().nullish(),
+  myRole: z.string().nullish(),
 });
 export type ApiSpace = z.infer<typeof spaceSchema>;
 
