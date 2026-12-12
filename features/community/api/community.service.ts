@@ -154,18 +154,20 @@ export const communityService = {
     spaceId: string,
     filters: MemberFilters,
   ): Promise<MemberList> {
-    // The API returns a plain array with no paging, so search, role, status
-    // and paging happen here.
-    const all = (await spacesService.getSpaceMembers(spaceId)).map(
-      toSpaceMember,
-    );
+    // The API is cursor paged with no page numbers, so we fetch up to 100
+    // members (role filtered on the server) and do search, status and paging here.
+    const role = filters.role === "moderator" ? "MODERATOR" : "MEMBER";
+    const page = await spacesService.getSpaceMembers(spaceId, {
+      role,
+      limit: 100,
+    });
+    const all = page.items.map(toSpaceMember);
     const q = filters.search.toLowerCase();
     const base = all.filter(
       (m) =>
-        m.role === filters.role &&
-        (!q ||
-          m.name.toLowerCase().includes(q) ||
-          m.username.toLowerCase().includes(q)),
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        m.username.toLowerCase().includes(q),
     );
     const matches = base.filter((m) =>
       matchesStatus(filters.status, m.isActive),

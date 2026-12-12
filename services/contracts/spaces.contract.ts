@@ -96,3 +96,32 @@ export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
 
 /** `GET /spaces/{id}/members` returns a plain array. */
 export const spaceMemberListSchema = z.array(spaceMemberSchema);
+
+/** One row of GET /spaces/{id}/members (real response). No spaceId or status here. */
+export const spaceMemberItemSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  /** MEMBER or MODERATOR. */
+  role: z.string(),
+  joinedAt: z.string().nullish(),
+  user: z
+    .object({
+      id: z.string(),
+      profile: z
+        .object({
+          displayName: z.string().nullish(),
+          handle: z.string().nullish(),
+          avatarUrl: z.string().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+export type ApiSpaceMemberItem = z.infer<typeof spaceMemberItemSchema>;
+
+/** `GET /spaces/{id}/members` returns { items, nextCursor }. */
+export const spaceMemberPageSchema = z.object({
+  items: z.array(spaceMemberItemSchema),
+  nextCursor: z.string().nullish(),
+});
+export type ApiSpaceMemberPage = z.infer<typeof spaceMemberPageSchema>;
