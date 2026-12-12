@@ -118,7 +118,7 @@ export const communityService = {
         category,
         guidelines: input.guidelines?.join("\n"),
         type: "CHANNEL",
-        minTier: "MEMBER",
+        minTier: "FREE",
         isPrivate: false,
       }),
     );
