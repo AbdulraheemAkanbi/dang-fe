@@ -77,6 +77,46 @@ function syncCounts(space: Space): void {
   space.updatedAt = new Date().toISOString();
 }
 
+/** The API's maximum page size for GET /spaces/{id}/members. */
+const MEMBER_PAGE_LIMIT = 100;
+/** Safety cap: stops a bad cursor from looping forever (20 × 100 = 2,000 members). */
+const MEMBER_MAX_PAGES = 20;
+
+/** Loads every member of one role (following nextCursor). Role and search are server-side. */
+async function fetchAllMembers(
+  spaceId: string,
+  role: MemberRole,
+  search: string,
+): Promise<SpaceMember[]> {
+  const q = search.trim().replace(/^@/, "") || undefined;
+  const all: SpaceMember[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MEMBER_MAX_PAGES; i++) {
+    const page = await spacesService.getSpaceMembers(spaceId, {
+      role: role === "moderator" ? "MODERATOR" : "MEMBER",
+      q,
+      limit: MEMBER_PAGE_LIMIT,
+      cursor,
+    });
+    all.push(...page.items.map(toSpaceMember));
+    if (!page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  return all;
+}
+
+/** Applies the status chip and page numbers to members that are already loaded. */
+export function pageMembers(
+  all: SpaceMember[],
+  filters: MemberFilters,
+): MemberList {
+  const matches = all.filter((m) => matchesStatus(filters.status, m.isActive));
+  return {
+    ...paginate(matches, filters.page, filters.pageSize),
+    counts: countByStatus(all, (m) => m.isActive),
+  };
+}
+
 export const communityService = {
   async getOverview(): Promise<CommunityOverview> {
     if (!isMockMode) return apiRequest<CommunityOverview>("/spaces/overview");
@@ -150,32 +190,23 @@ export const communityService = {
     postStore.delete(id);
   },
 
+  /** Every member of one role, matching the search. Paging and status are applied later by `pageMembers`. */
+  listAllMembers(
+    spaceId: string,
+    role: MemberRole,
+    search: string,
+  ): Promise<SpaceMember[]> {
+    return fetchAllMembers(spaceId, role, search);
+  },
+
   async listMembers(
     spaceId: string,
     filters: MemberFilters,
   ): Promise<MemberList> {
-    // The API is cursor paged with no page numbers, so we fetch up to 100
-    // members (role filtered on the server) and do search, status and paging here.
-    const role = filters.role === "moderator" ? "MODERATOR" : "MEMBER";
-    const page = await spacesService.getSpaceMembers(spaceId, {
-      role,
-      limit: 100,
-    });
-    const all = page.items.map(toSpaceMember);
-    const q = filters.search.toLowerCase();
-    const base = all.filter(
-      (m) =>
-        !q ||
-        m.name.toLowerCase().includes(q) ||
-        m.username.toLowerCase().includes(q),
+    return pageMembers(
+      await fetchAllMembers(spaceId, filters.role, filters.search),
+      filters,
     );
-    const matches = base.filter((m) =>
-      matchesStatus(filters.status, m.isActive),
-    );
-    return {
-      ...paginate(matches, filters.page, filters.pageSize),
-      counts: countByStatus(base, (m) => m.isActive),
-    };
   },
 
   async listCandidates(

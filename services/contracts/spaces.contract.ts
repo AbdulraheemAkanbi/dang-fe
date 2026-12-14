@@ -67,7 +67,7 @@ export type ApiSpace = z.infer<typeof spaceSchema>;
 /** `GET /spaces` returns a plain array. */
 export const spaceListSchema = z.array(spaceSchema);
 
-/** A space membership. From POST /spaces/{id}/join and GET /spaces/{id}/members (real responses). */
+/** A space membership, as returned by join, invite, apply, applications and role endpoints. The members list uses `spaceMemberItemSchema` instead. */
 export const spaceMemberSchema = z.object({
   id: z.string(),
   spaceId: z.string(),
@@ -94,7 +94,7 @@ export const spaceMemberSchema = z.object({
 });
 export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
 
-/** `GET /spaces/{id}/members` returns a plain array. */
+/** Plain array of memberships, used by `GET /spaces/{id}/applications`. The members list returns a page (`spaceMemberPageSchema`). */
 export const spaceMemberListSchema = z.array(spaceMemberSchema);
 
 /** One row of GET /spaces/{id}/members (real response). No spaceId or status here. */
