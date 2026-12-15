@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { liveService } from "@/app/(dashboard)/community/live/api/live.service";
-import { eventsService } from "@/features/events/api/events.service";
+import { eventsService } from "@/services/events.service";
 
 const MIN = 60_000;
 /** How early the pop-up appears, like Teams' meeting reminder. */

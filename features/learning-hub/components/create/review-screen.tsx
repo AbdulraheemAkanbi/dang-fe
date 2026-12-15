@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, LinkButton } from "@/components/ui/button";
 import { formatMoney } from "@/lib/format";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { CATEGORIES } from "../../data/options";
 import { useCourseDraftStore } from "../../hooks/use-course-draft-store";
 import { useSaveCourse } from "../../hooks/use-learning-hub";
 import { toCreateCoursePayload } from "../../schemas/course-details.schema";
@@ -17,7 +17,7 @@ import { ReviewSummaryCard } from "./review-summary-card";
 export function ReviewScreen() {
   const router = useRouter();
   const pushToast = useToastStore((s) => s.push);
-  const { details, modules, draftCourseId, setDraftCourseId, reset } =
+  const { details, modules, draftCourseId, adoptSaved, reset } =
     useCourseDraftStore();
   const saveCourse = useSaveCourse();
   const [published, setPublished] = useState(false);
@@ -29,8 +29,7 @@ export function ReviewScreen() {
   if (!details) return null;
 
   const lessonCount = modules.reduce((total, m) => total + m.lessons.length, 0);
-  const category =
-    CATEGORIES.find((c) => c.id === details.category)?.name ?? "";
+  const category = details.category;
   const price = details.isFree
     ? "Free"
     : formatMoney(Number(details.price.replace(/,/g, "")), details.currency);
@@ -53,7 +52,7 @@ export function ReviewScreen() {
         payload: toCreateCoursePayload(details, status, modules),
         id: draftCourseId,
       });
-      setDraftCourseId(course.id);
+      adoptSaved(course);
       if (status === "published") setPublished(true);
       else
         pushToast({
@@ -61,11 +60,11 @@ export function ReviewScreen() {
           title: "Draft saved",
           description: `“${details.title}” was saved as a draft.`,
         });
-    } catch {
+    } catch (e) {
       pushToast({
         tone: "error",
-        title: "Something went wrong",
-        description: "Please try again.",
+        title: status === "published" ? "Couldn’t publish the course" : "Couldn’t save the course",
+        description: errorMessage(e),
       });
     }
   };

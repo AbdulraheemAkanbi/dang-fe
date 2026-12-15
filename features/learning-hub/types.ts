@@ -1,4 +1,7 @@
-import type { Currency, MembershipTier, Trend } from '@/types/common';
+import type { Currency, Trend } from '@/types/common';
+
+/** The API's access tiers (FREE | BABY | BOSS | LEADER | INNER_CIRCLE). */
+export type CourseTier = 'free' | 'baby' | 'boss' | 'leader' | 'inner_circle';
 
 export type CourseStatus = 'published' | 'draft';
 export type SessionStatus = 'live' | 'upcoming';
@@ -18,7 +21,7 @@ export interface Course {
   thumbnailUrl: string;
   category: NamedRef;
   instructor: NamedRef;
-  accessTier: MembershipTier;
+  accessTier: CourseTier;
   pricing: CoursePricing;
   enrolled: number;
   /** 0–100 */
@@ -98,7 +101,7 @@ export interface LessonDraft {
   estimatedDuration: string;
   /** Video already saved on the server (editing a course); replaced if a new file is picked. */
   existingVideoName?: string;
-  /** Resource files already saved on the server (editing a course). */
+  /** Resource files already saved on the server (editing a course), by title. */
   existingResources?: string[];
 }
 
@@ -124,6 +127,8 @@ export interface CreateCoursePayload {
   coverImage: File | null;
   status: CourseStatus;
   modules: ModuleDraft[];
+  accessTier: CourseTier;
+  instructorName: string;
 }
 
 export interface CourseLesson {
@@ -134,6 +139,8 @@ export interface CourseLesson {
   content: string;
   videoName: string | null;
   resourceNames: string[];
+  /** Saved files with their ids (kept when a lesson is edited). */
+  resources: NamedRef[];
 }
 export interface CourseModule {
   id: string;
@@ -160,7 +167,7 @@ export interface Learner {
   name: string;
   username: string;
   avatarUrl?: string;
-  tier: MembershipTier;
+  tier: CourseTier;
   enrolledAt: string;
   progress: number;
   lastActivityAt: string;
@@ -181,8 +188,7 @@ export interface CourseSession {
   startsAt: string;
   durationMins: number;
   status: CourseSessionStatus;
-  requiredTier: MembershipTier;
-  participantLimit: number | null;
+  timezone: string;
 }
 export interface CreateSessionPayload {
   courseId: string;
@@ -191,8 +197,6 @@ export interface CreateSessionPayload {
   startsAt: string;
   timeZone: string;
   durationMins: number;
-  requiredTier: MembershipTier;
-  participantLimit: number | null;
 }
 
 
@@ -211,7 +215,7 @@ export interface Space {
   slug: string;
   description: string;
   category: NamedRef;
-  minimumTier: MembershipTier;
+  minimumTier: CourseTier;
   isActive: boolean;
   coverUrl: string;
   coverFileName: string;

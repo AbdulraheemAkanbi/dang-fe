@@ -1,6 +1,6 @@
 "use client";
 
-import { MoreVertical, StopCircle, Trash2, XCircle } from "lucide-react";
+import { MoreVertical, StopCircle, Trash2, Video, XCircle } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -22,8 +22,11 @@ import { useToastStore } from "@/stores/toast-store";
 import {
   useCourseSessions,
   useDeleteSession,
+  useSessionJoinLink,
   useSetSessionStatus,
+  useStartSession,
 } from "../../features/learning-hub/hooks/use-learning-hub";
+import { errorMessage } from "@/services/core/api-error";
 import {
   sessionFiltersSchema,
   type SessionFilters,
@@ -44,9 +47,17 @@ const STATUS_OPTIONS = [
 
 function menuItems(
   session: CourseSession,
-  request: (a: SessionAction) => void
+  request: (a: SessionAction) => void,
+  room: (s: CourseSession) => void
 ): DropdownMenuItem[] {
   const items: DropdownMenuItem[] = [];
+  if (session.status === "scheduled" || session.status === "live")
+    items.push({
+      id: "room",
+      label: session.status === "live" ? "Open room" : "Start session",
+      icon: <Video className="size-4" aria-hidden />,
+      onSelect: () => room(session),
+    });
   if (session.status === "live")
     items.push({
       id: "end",
@@ -89,6 +100,19 @@ export function SessionsTab() {
   const selection = useRowSelection(rows.map((r) => r.id));
   const setStatus = useSetSessionStatus();
   const deleteSession = useDeleteSession();
+  const start = useStartSession();
+  const joinLink = useSessionJoinLink();
+  /** Starting tells every enrolled learner, so it asks first; a live room just opens. */
+  const room = async (s: CourseSession) => {
+    if (s.status === "scheduled" && !window.confirm(`Start “${s.title}” now? Enrolled learners are told it’s live.`)) return;
+    try {
+      const url = await (s.status === "live" ? joinLink : start).mutateAsync(s.id);
+      if (url) window.open(url, "_blank", "noopener");
+      else pushToast({ tone: "error", title: "No room link yet", description: "The server didn’t send a link. Try again in a moment." });
+    } catch (e) {
+      pushToast({ tone: "error", title: "Couldn’t open the room", description: errorMessage(e) });
+    }
+  };
   const [pending, setPending] = useState<{
     action: SessionAction;
     session: CourseSession;
@@ -127,11 +151,11 @@ export function SessionsTab() {
         });
       }
       setPending(null);
-    } catch {
+    } catch (e) {
       pushToast({
         tone: "error",
         title: "Something went wrong",
-        description: "Please try again.",
+        description: errorMessage(e),
       });
     }
   };
@@ -190,7 +214,7 @@ export function SessionsTab() {
       cell: (s) => (
         <DropdownMenu
           label={`Actions for ${s.title}`}
-          items={menuItems(s, (action) => setPending({ action, session: s }))}
+          items={menuItems(s, (action) => setPending({ action, session: s }), (x) => void room(x))}
           triggerClassName="flex size-8 items-center justify-center rounded-md text-ink hover:bg-black/5"
           trigger={<MoreVertical className="size-4" aria-hidden />}
         />

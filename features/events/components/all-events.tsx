@@ -17,19 +17,23 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { formatMoney } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
-import { bucketOf } from "../api/events.service";
+import { bucketOf } from "@/services/events.service";
 import { useDeleteEvent, useEventList, usePublishEvent } from "../hooks/use-events";
 import type { DangEvent, EventBucket, EventFilters, EventSort } from "../types";
-import { formatClock, formatCountdown, formatEventDay, formatRevenue, formatTimeRange } from "./format";
+import { formatClock, formatCountdown, formatEventDay, formatTimeRange } from "./format";
 import { EventPreviewDialog } from "./member-card";
+import { useEventActions } from "./event-actions";
 import { RsvpDrawer } from "./rsvp-drawer";
+import { ApiError, errorMessage } from "@/services/core/api-error";
 import { EventCell, EventStatusPill, FormatBadge, FORMAT_LABEL, RegistrationBar, SectionCount } from "./shared";
 
 const BUCKETS: { value: EventBucket; label: string }[] = [
   { value: "all", label: "All" },
   { value: "upcoming", label: "Upcoming" },
+  { value: "live", label: "Live" },
   { value: "drafts", label: "Drafts" },
   { value: "past", label: "Past" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 const SORT_LABEL: Record<EventSort, string> = { newest: "Newest", oldest: "Oldest", registrations: "Most registrations" };
@@ -67,6 +71,7 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
   const query = useEventList({ ...f, search: debounced });
   const publish = usePublishEvent();
   const remove = useDeleteEvent();
+  const more = useEventActions();
   const rows = query.data?.items ?? [];
   const allChecked = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
@@ -81,7 +86,7 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
   const doPublish = (e: DangEvent) =>
     publish.mutate(e.id, {
       onSuccess: () => push({ tone: "success", title: `“${e.title}” published` }),
-      onError: () => push({ tone: "error", title: "Couldn't publish the event" }),
+      onError: (err) => push({ tone: "error", title: "Couldn't publish the event", description: errorMessage(err) }),
     });
 
   const menuFor = (e: DangEvent) => {
@@ -92,7 +97,8 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
     if (b === "live")
       items.push({ id: "room", label: "Enter control room", icon: <Radio className="size-4" />, onSelect: () => router.push(`/event-studio/${e.id}`) });
     if (b === "drafts") items.push({ id: "publish", label: "Publish", icon: <Send className="size-4" />, onSelect: () => doPublish(e) });
-    if (b !== "live")
+    items.push(...more.items(e));
+    if (b === "drafts" || e.registrations === 0)
       items.push({ id: "delete", label: "Delete event", tone: "danger", icon: <Trash2 className="size-4" />, onSelect: () => setDeleting(e) });
     return (
       <DropdownMenu
@@ -137,7 +143,7 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
   const revenue: DataTableColumn<DangEvent> = {
     id: "revenue",
     header: "Revenue",
-    cell: (e) => <span className="text-[15px] text-ink">{formatRevenue(e.price * (e.attended ?? e.registrations))}</span>,
+    cell: (e) => <span className="text-[15px] text-ink">{e.price > 0 || e.revenue ? formatMoney(e.revenue ?? e.price * e.registrations, "NGN") : "Free"}</span>,
   };
   const actions: DataTableColumn<DangEvent> = { id: "actions", header: <span className="sr-only">Actions</span>, headerClassName: "w-12", cell: menuFor };
 
@@ -193,7 +199,7 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
               cell: (e) => (
                 <button
                   type="button"
-                  onClick={() => push({ tone: "info", title: `Replay for “${e.title}” will open in the player` })}
+                  onClick={() => more.watch(e)}
                   className="inline-flex items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-xs font-medium text-success hover:bg-success-soft/70"
                 >
                   <Play className="size-3" aria-hidden /> Watch
@@ -313,6 +319,7 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
       )}
 
       <RsvpDrawer event={rsvpFor} onClose={() => setRsvpFor(null)} />
+      {more.dialogs}
       <EventPreviewDialog event={previewing} onClose={() => setPreviewing(null)} />
       <ConfirmDialog
         open={Boolean(deleting)}
@@ -327,6 +334,16 @@ export function EventsTableCard({ title, lockedBucket, showCount = true }: Event
             onSuccess: () => {
               push({ tone: "success", title: "Event deleted" });
               setDeleting(null);
+            },
+            onError: (err) => {
+              const target = deleting;
+              setDeleting(null);
+              if (err instanceof ApiError && err.status === 409) {
+                push({ tone: "error", title: "People have registered for this event", description: "You can't delete it now. Cancel it instead so they're told." });
+                if (bucketOf(target) === "upcoming") more.askCancel(target);
+                return;
+              }
+              push({ tone: "error", title: "Couldn't delete the event", description: errorMessage(err) });
             },
           })
         }

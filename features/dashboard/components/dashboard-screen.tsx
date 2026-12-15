@@ -8,8 +8,8 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { CURRENT_ADMIN } from "@/config/current-admin";
 import { formatDayMonthYear } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
-import { useDashboardOverview } from "../hooks/use-dashboard";
-import type { DashboardOverview } from "../types";
+import { useDashboardKpis, useGrowth, useNeedsAttention, useRecentActivity, useTopSpaces } from "../hooks/use-dashboard";
+import type { Kpi } from "../types";
 import { ActiveSpaces, RecentActivities } from "./activity-and-spaces";
 import { CalendarCard } from "./calendar-card";
 import { CommunityGrowthCard } from "./community-growth-card";
@@ -33,10 +33,10 @@ function rangeFor(id: RangeId): { from: string; to: string } {
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
-function downloadCsv(overview: DashboardOverview, range: { from: string; to: string }): void {
+function downloadCsv(kpis: Kpi[], range: { from: string; to: string }): void {
   const lines = [
     ["Metric", "Value", "Change %"],
-    ...overview.kpis.map((k) => [k.label, String(k.value), String(k.changePercent)]),
+    ...kpis.map((k) => [k.label, String(k.value), String(k.changePercent)]),
   ];
   const csv = lines.map((row) => row.map((c) => `"${c.replaceAll('"', '""')}"`).join(",")).join("\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -51,7 +51,14 @@ export function DashboardScreen() {
   const push = useToastStore((s) => s.push);
   const [rangeId, setRangeId] = useState<RangeId>("30d");
   const range = useMemo(() => rangeFor(rangeId), [rangeId]);
-  const { data, isLoading, isError, refetch } = useDashboardOverview(range);
+  const kpis = useDashboardKpis(range);
+  const attention = useNeedsAttention();
+  const growth = useGrowth(new Date(range.to).getUTCFullYear());
+  const activity = useRecentActivity();
+  const spaces = useTopSpaces(range);
+  const data = kpis.data;
+  const failed = [kpis, attention, growth, activity, spaces].filter((q) => q.isError);
+  const retry = () => failed.forEach((q) => q.refetch());
   const firstName = CURRENT_ADMIN.name.split(" ")[0];
 
   const toolbarButton =
@@ -80,7 +87,7 @@ export function DashboardScreen() {
                   disabled: !data,
                   onSelect: () => {
                     if (!data) return;
-                    downloadCsv(data, range);
+                    downloadCsv(data.kpis, range);
                     push({ tone: "success", title: "Dashboard exported" });
                   },
                 },
@@ -102,23 +109,23 @@ export function DashboardScreen() {
         }
       />
 
-      {isError && (
+      {failed.length > 0 && (
         <div role="alert" className="flex items-center justify-between rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
-          Couldn&apos;t load the dashboard.
-          <button type="button" onClick={() => refetch()} className="font-medium underline">
+          Couldn&apos;t load part of the dashboard.
+          <button type="button" onClick={retry} className="font-medium underline">
             Retry
           </button>
         </div>
       )}
 
-      <KpiCards kpis={data?.kpis} loading={isLoading} />
+      <KpiCards kpis={data?.kpis.filter((k) => k.id !== "new-members")} growth={growth.data} loading={kpis.isLoading} />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
-          <NeedsAttention items={data?.attention} />
-          <CommunityGrowthCard growth={data?.growth} />
+          <NeedsAttention items={attention.data} />
+          <CommunityGrowthCard growth={growth.data} />
         </div>
-        <CalendarCard events={data?.events} />
+        <CalendarCard />
       </div>
 
       <QuickActions />
@@ -126,8 +133,8 @@ export function DashboardScreen() {
       <StartingSoonCard />
 
       <div className="grid gap-5 xl:grid-cols-2 xl:gap-[24px]">
-        <RecentActivities activities={data?.activities} />
-        <ActiveSpaces spaces={data?.spaces} />
+        <RecentActivities activities={activity.data} />
+        <ActiveSpaces spaces={spaces.data} />
       </div>
 
       <MembersCard />

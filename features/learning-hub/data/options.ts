@@ -1,39 +1,24 @@
-import type { MembershipTier, SelectOption } from '@/types/common';
+import type { SelectOption } from '@/types/common';
 import type { CourseFilters } from '../schemas/course-filters.schema';
-import type { NamedRef } from '../types';
+import type { CourseTier, NamedRef } from '../types';
 
-/** Static until `GET /learning/categories` & `/instructors` exist. */
-export const CATEGORIES: readonly NamedRef[] = [
-  { id: 'finance', name: 'Finance' },
-  { id: 'career', name: 'Career' },
-  { id: 'business', name: 'Business' },
-  { id: 'wellness', name: 'Wellness' },
-  { id: 'faith', name: 'Faith' },
-  { id: 'relationships', name: 'Relationships' },
-];
+/** Starting list for the category picker; `GET /admin/learning/categories` adds the ones in use. Categories are free text on the API, so id = name. */
+export const CATEGORIES: readonly NamedRef[] = ['Finance', 'Career', 'Business', 'Wellness', 'Faith', 'Relationships'].map((name) => ({ id: name, name }));
 
-export const INSTRUCTORS: readonly NamedRef[] = [
-  { id: 'ins-1', name: 'Amara Okafor' },
-  { id: 'ins-2', name: 'Tolu Adeyemi' },
-  { id: 'ins-3', name: 'Chioma Nwosu' },
-  { id: 'ins-4', name: 'Zainab Bello' },
-];
+export const CATEGORY_OPTIONS = CATEGORIES.map((r) => ({ value: r.id, label: r.name }));
 
-const toOptions = (refs: readonly NamedRef[]): SelectOption[] =>
-  refs.map((r) => ({ value: r.id, label: r.name }));
-
-export const CATEGORY_OPTIONS = toOptions(CATEGORIES);
-export const INSTRUCTOR_OPTIONS = toOptions(INSTRUCTORS);
-
-export const TIER_LABELS: Readonly<Record<MembershipTier, string>> = {
+export const TIER_LABELS: Readonly<Record<CourseTier, string>> = {
   free: 'Free',
-  insider: 'DANG Insider',
+  baby: 'DANG Baby',
+  boss: 'DANG Boss',
+  leader: 'DANG Leader',
   inner_circle: 'Inner Circle',
 };
 
-export const TIER_OPTIONS: SelectOption<MembershipTier>[] = (
-  Object.entries(TIER_LABELS) as [MembershipTier, string][]
-).map(([value, label]) => ({ value, label }));
+export const TIER_OPTIONS: SelectOption<CourseTier>[] = (Object.entries(TIER_LABELS) as [CourseTier, string][]).map(([value, label]) => ({ value, label }));
+
+/** Learners' plans (the API has no Inner Circle filter for learners). */
+export const LEARNER_TIER_OPTIONS = TIER_OPTIONS.filter((o) => o.value !== 'inner_circle');
 
 export const PRICE_OPTIONS: SelectOption<Exclude<CourseFilters['price'], ''>>[] = [
   { value: 'free', label: 'Free' },

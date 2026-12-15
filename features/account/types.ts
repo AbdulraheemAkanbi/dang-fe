@@ -47,6 +47,8 @@ export interface Inbox {
   /** Unread per filter. */
   counts: Record<InboxFilter, number>;
   unread: number;
+  /** Items in this tab on the server (the panel shows the newest 50). */
+  total: number;
   now: number;
 }
 
@@ -64,4 +66,23 @@ export interface UrgentItem {
 export interface AccountSummary {
   unread: number;
   urgent: number;
+}
+
+export interface SearchHit {
+  id: string;
+  title: string;
+  detail: string;
+  href: string;
+}
+
+export interface SearchGroup {
+  key: string;
+  label: string;
+  items: SearchHit[];
+}
+
+export interface SearchResults {
+  groups: SearchGroup[];
+  /** Set when the query was an exact code (MEM-, MOD-, TKT-, SIG-): go straight there. */
+  jumpTo?: string;
 }

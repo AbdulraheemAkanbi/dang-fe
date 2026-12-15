@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowDown, ArrowDownUp, ArrowUp, Flame, MoreVertical } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, CalendarDays, FileDown, Flame, Minus, MoreVertical } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -16,18 +16,21 @@ import { PlanBadge, StatusPill } from "@/features/members/components/shared";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { useAdjustPoints, useLeaderboard } from "../hooks/use-rewards";
-import type { LeaderEntry, LeaderFilters, LeaderSort } from "../types";
+import { useAdjustPoints, useExportLeaderboard, useLeaderboard } from "../hooks/use-rewards";
+import type { LeaderEntry, LeaderFilters, LeaderPeriod, LeaderSort } from "../types";
 import { Podium } from "./podium";
 import { ShareTopMembersButton } from "./share-top-members";
 
 const SORT_LABEL: Record<LeaderSort, string> = { rank: "Rank", points: "Points", streak: "Streak", movement: "Movement" };
 const MEDAL = ["🥇", "🥈", "🥉"];
+const PERIOD_LABEL: Record<LeaderPeriod, string> = { week: "This week", month: "This month", all: "All time" };
+const ordinal = (n: number) => `${n}${["th", "st", "nd", "rd"][((n % 100) - 20) % 10] ?? ["th", "st", "nd", "rd"][n % 100] ?? "th"}`;
 
 export function RankCell({ rank }: { rank: number }) {
   if (rank <= 3) return <span role="img" aria-label={`Rank ${rank}`} className="text-2xl">{MEDAL[rank - 1]}</span>;
-  return <span className="rounded-md bg-brand-500 px-2 py-1 text-xs font-medium text-white">{rank}th</span>;
+  return <span className="rounded-md bg-brand-500 px-2 py-1 text-xs font-medium text-white">{ordinal(rank)}</span>;
 }
 
 export function LeaderboardScreen() {
@@ -35,12 +38,27 @@ export function LeaderboardScreen() {
   const push = useToastStore((s) => s.push);
   const adjust = useAdjustPoints();
   const [search, setSearch] = useState("");
-  const [f, setF] = useState<Omit<LeaderFilters, "search">>({ sort: "rank", page: 1, pageSize: 10 });
+  const [f, setF] = useState<Omit<LeaderFilters, "search">>({ sort: "rank", period: "month", page: 1, pageSize: 10 });
   const [adjusting, setAdjusting] = useState<LeaderEntry | null>(null);
   const [delta, setDelta] = useState("");
+  const [reason, setReason] = useState("");
   const debounced = useDebouncedValue(search);
-  const board = useLeaderboard({ ...f, search: debounced });
-  const top = useLeaderboard({ sort: "rank", page: 1, pageSize: 3, search: "" });
+  const board = useLeaderboard({ ...f, sort: "rank", search: debounced });
+  const top = useLeaderboard({ sort: "rank", period: "month", page: 1, pageSize: 3, search: "" });
+  const exportCsv = useExportLeaderboard();
+  // The API ranks by points; other sorts order the page that came back.
+  const rows = useMemo(() => {
+    const items = [...(board.data?.items ?? [])];
+    if (f.sort === "points") items.sort((a, b) => b.points - a.points);
+    if (f.sort === "streak") items.sort((a, b) => b.streakDays - a.streakDays);
+    if (f.sort === "movement") items.sort((a, b) => b.movement - a.movement);
+    return items;
+  }, [board.data, f.sort]);
+  const closeAdjust = () => {
+    setAdjusting(null);
+    setDelta("");
+    setReason("");
+  };
 
   const columns: DataTableColumn<LeaderEntry>[] = [
     { id: "pos", header: "Position", headerClassName: "w-24", cell: (e) => <RankCell rank={e.rank} /> },
@@ -61,9 +79,15 @@ export function LeaderboardScreen() {
       id: "movement",
       header: "Movement",
       cell: (e) => (
-        <span className={cn("inline-flex items-center gap-1", e.movement > 0 ? "text-success" : "text-danger")} aria-label={`${e.movement > 0 ? "Up" : "Down"} ${Math.abs(e.movement)}`}>
-          {e.movement > 0 ? <ArrowUp className="size-4" /> : <ArrowDown className="size-4" />} {Math.abs(e.movement)}
-        </span>
+        e.movement === 0 ? (
+          <span className="inline-flex items-center gap-1 text-ink-subtle" aria-label="No change">
+            <Minus className="size-4" />
+          </span>
+        ) : (
+          <span className={cn("inline-flex items-center gap-1", e.movement > 0 ? "text-success" : "text-danger")} aria-label={`${e.movement > 0 ? "Up" : "Down"} ${Math.abs(e.movement)}`}>
+            {e.movement > 0 ? <ArrowUp className="size-4" /> : <ArrowDown className="size-4" />} {Math.abs(e.movement)}
+          </span>
+        )
       ),
     },
     { id: "plan", header: "Plan", cell: (e) => <PlanBadge plan={e.plan} /> },
@@ -110,7 +134,7 @@ export function LeaderboardScreen() {
   ];
 
   const parsed = Number(delta);
-  const validDelta = delta.trim() !== "" && Number.isInteger(parsed) && parsed !== 0 && Math.abs(parsed) <= 10_000;
+  const validDelta = delta.trim() !== "" && Number.isInteger(parsed) && parsed !== 0 && Math.abs(parsed) <= 100_000;
 
   return (
     <div className="space-y-6">
@@ -133,10 +157,33 @@ export function LeaderboardScreen() {
                 <ArrowDownUp className="size-4" aria-hidden /> Sort By : {SORT_LABEL[f.sort]}
               </>
             }
-            items={(Object.keys(SORT_LABEL) as LeaderSort[]).map((s) => ({ id: s, label: SORT_LABEL[s], onSelect: () => setF((x) => ({ ...x, sort: s, page: 1 })) }))}
+            items={(Object.keys(SORT_LABEL) as LeaderSort[]).map((s) => ({ id: s, label: SORT_LABEL[s], onSelect: () => setF((x) => ({ ...x, sort: s })) }))}
           />
+          <DropdownMenu
+            label="Period"
+            triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm hover:bg-surface-page"
+            trigger={
+              <>
+                <CalendarDays className="size-4" aria-hidden /> {PERIOD_LABEL[f.period]}
+              </>
+            }
+            items={(Object.keys(PERIOD_LABEL) as LeaderPeriod[]).map((p) => ({ id: p, label: PERIOD_LABEL[p], onSelect: () => setF((x) => ({ ...x, period: p, page: 1 })) }))}
+          />
+          <button
+            type="button"
+            disabled={exportCsv.isPending}
+            onClick={() =>
+              exportCsv.mutate(
+                { period: f.period, search: debounced },
+                { onSuccess: () => push({ tone: "success", title: "Leaderboard exported", description: `${PERIOD_LABEL[f.period]}, up to 5,000 members` }), onError: (e) => push({ tone: "error", title: "Couldn't export", description: errorMessage(e) }) }
+              )
+            }
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm hover:bg-surface-page disabled:opacity-50"
+          >
+            <FileDown className="size-4" aria-hidden /> Export
+          </button>
         </div>
-        <DataTable columns={columns} rows={board.data?.items ?? []} getRowId={(e) => e.memberId} isLoading={board.isLoading} emptyState="No members match your search." minWidth={960} />
+        <DataTable columns={columns} rows={rows} getRowId={(e) => e.memberId} isLoading={board.isLoading} emptyState="No members match your search." minWidth={960} />
         {board.data && board.data.totalItems > 0 && (
           <div className="border-t border-line px-5 py-4">
             <TableFooter
@@ -153,30 +200,33 @@ export function LeaderboardScreen() {
       <ConfirmDialog
         open={Boolean(adjusting)}
         title={`Adjust points for ${adjusting?.name}`}
-        description="Use a negative number to remove points. Adjustments show in the member's points history."
+        description="Use a negative number to remove points. She sees the change and your reason in her points history."
         confirmLabel="Apply adjustment"
         tone="primary"
         icon={false}
-        confirmDisabled={!validDelta}
+        confirmDisabled={!validDelta || reason.trim().length < 3}
         loading={adjust.isPending}
-        onCancel={() => { setAdjusting(null); setDelta(""); }}
+        onCancel={closeAdjust}
         onConfirm={() =>
           adjusting &&
           adjust.mutate(
-            { memberId: adjusting.memberId, delta: parsed },
+            { memberId: adjusting.memberId, delta: parsed, reason },
             {
               onSuccess: () => {
-                push({ tone: "success", title: `${parsed > 0 ? "Added" : "Removed"} ${Math.abs(parsed)} pts`, description: adjusting.name });
-                setAdjusting(null);
-                setDelta("");
+                push({ tone: "success", title: `${parsed > 0 ? "Added" : "Removed"} ${formatNumber(Math.abs(parsed))} pts`, description: adjusting.name });
+                closeAdjust();
               },
+              onError: (e) => push({ tone: "error", title: "Couldn't adjust the points", description: errorMessage(e) }),
             }
           )
         }
       >
         <label htmlFor="delta" className="mt-4 block text-[13px] font-medium">Points</label>
         <Input id="delta" inputMode="numeric" className="mt-2" placeholder="e.g. 50 or -20" value={delta} onChange={(e) => setDelta(e.target.value)} />
-        {delta && !validDelta && <p className="mt-1 text-xs text-danger">Enter a whole number between -10,000 and 10,000 (not 0).</p>}
+        {delta && !validDelta && <p className="mt-1 text-xs text-danger">Enter a whole number between -100,000 and 100,000 (not 0).</p>}
+        <label htmlFor="reason" className="mt-4 block text-[13px] font-medium">Reason</label>
+        <Input id="reason" className="mt-2" maxLength={200} placeholder="e.g. Hosted the Sunday check-in" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <p className="mt-1 text-xs text-ink-subtle">She sees this. At least 3 characters.</p>
       </ConfirmDialog>
     </div>
   );

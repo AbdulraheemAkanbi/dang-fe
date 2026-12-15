@@ -1,10 +1,10 @@
 import { ApiError, apiRequest, isMockMode } from "@/lib/api-client";
-import { accountStore, inboxStore, urgentStore } from "../data/mock";
-import type { Account, AccountPatch, AccountSummary, Inbox, InboxFilter, UrgentItem } from "../types";
+import { accountStore } from "../data/mock";
+import type { Account, AccountPatch } from "../types";
 
 const delay = (ms = 250): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const inFilter = (kind: string, f: InboxFilter) => f === "all" || kind === f;
 
+/** Devices and the time zone fallback are still mock; Inbox and Urgent moved to `inboxService`. */
 export const accountService = {
   async get(): Promise<Account> {
     if (!isMockMode) return apiRequest<Account>("/me");
@@ -44,36 +44,4 @@ export const accountService = {
     return n;
   },
 
-  async summary(): Promise<AccountSummary> {
-    if (!isMockMode) return apiRequest<AccountSummary>("/me/summary");
-    await delay(120);
-    return { unread: inboxStore.filter((i) => !i.read).length, urgent: urgentStore.length };
-  },
-
-  async inbox(filter: InboxFilter): Promise<Inbox> {
-    if (!isMockMode) return apiRequest<Inbox>("/me/inbox", { query: { filter } });
-    await delay();
-    // Chip counts are unread, so "All" matches the Inbox badge.
-    const unread = inboxStore.filter((i) => !i.read);
-    const counts = { all: unread.length } as Inbox["counts"];
-    for (const f of ["mention", "assigned", "reply"] as const) counts[f] = unread.filter((i) => i.kind === f).length;
-    return {
-      items: inboxStore.filter((i) => inFilter(i.kind, filter)).sort((a, b) => b.at.localeCompare(a.at)),
-      counts,
-      unread: inboxStore.filter((i) => !i.read).length,
-      now: Date.now(),
-    };
-  },
-
-  async markRead(ids: string[] | "all"): Promise<void> {
-    if (!isMockMode) return apiRequest("/me/inbox/read", { method: "POST", body: { ids } });
-    await delay(150);
-    for (const i of inboxStore) if (ids === "all" || ids.includes(i.id)) i.read = true;
-  },
-
-  async urgent(): Promise<UrgentItem[]> {
-    if (!isMockMode) return apiRequest<UrgentItem[]>("/me/urgent");
-    await delay();
-    return [...urgentStore];
-  },
 };

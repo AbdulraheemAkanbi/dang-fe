@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowDownUp, MoreVertical, Timer, UserRound } from "lucide-react";
-import { useState } from "react";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { ArrowDownUp, ListFilter, MoreVertical, Timer, UserRound } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -14,25 +14,21 @@ import { ViewToggle, type ViewMode } from "@/components/ui/view-toggle";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { useChallenges, useEndChallenge } from "../hooks/use-rewards";
-import type { Challenge, ChallengeFilters, ChallengeStatus, ChallengeType } from "../types";
+import { useChallenges, useDeleteChallenge, useEndChallenge, usePublishChallenge } from "../hooks/use-rewards";
+import type { Challenge, ChallengeFilters, ChallengeStatus } from "../types";
 import { useRewardsUi } from "./rewards-shell";
 
 const SORT_LABEL: Record<ChallengeFilters["sort"], string> = { newest: "Newest", oldest: "Oldest", participants: "Participants" };
 
-const TYPE: Record<ChallengeType, { label: string; tone: NonNullable<BadgeProps["tone"]> }> = {
-  "personal-growth": { label: "Personal Growth", tone: "success" },
-  virtual: { label: "Virtual", tone: "success" },
-  "in-person": { label: "In-person", tone: "pink" },
-};
-
 const STATUS: Record<ChallengeStatus, { label: string; dot: string }> = {
   active: { label: "Active", dot: "bg-success" },
   draft: { label: "Draft", dot: "bg-warning" },
-  published: { label: "Published", dot: "bg-brand-500" },
+  upcoming: { label: "Upcoming", dot: "bg-brand-500" },
   ended: { label: "Ended", dot: "bg-ink-subtle" },
 };
+const TABS: ChallengeFilters["tab"][] = ["all", "draft", "upcoming", "active", "ended"];
 
 function shortDate(iso: string, withOrdinal = false): string {
   const d = new Date(iso);
@@ -63,17 +59,29 @@ export function ChallengesScreen() {
   const push = useToastStore((s) => s.push);
   const open = useRewardsUi((s) => s.open);
   const end = useEndChallenge();
+  const publish = usePublishChallenge();
+  const del = useDeleteChallenge();
+  const [deleting, setDeleting] = useState<Challenge | null>(null);
   const [view, setView] = useState<ViewMode>("list");
   const [search, setSearch] = useState("");
-  const [f, setF] = useState<Omit<ChallengeFilters, "search">>({ sort: "newest", page: 1, pageSize: 10 });
+  const [f, setF] = useState<Omit<ChallengeFilters, "search">>({ tab: "all", sort: "newest", page: 1, pageSize: 10 });
   const [ending, setEnding] = useState<Challenge | null>(null);
   const debounced = useDebouncedValue(search);
   const query = useChallenges({ ...f, search: debounced, pageSize: view === "grid" ? 9 : f.pageSize });
-  const rows = query.data?.items ?? [];
+  // The API has no sort, so Sort By orders the page that came back.
+  const rows = useMemo(() => {
+    const items = [...(query.data?.items ?? [])];
+    if (f.sort === "participants") return items.sort((a, b) => b.participants - a.participants);
+    return items.sort((a, b) => (f.sort === "oldest" ? a.startsAt.localeCompare(b.startsAt) : b.startsAt.localeCompare(a.startsAt)));
+  }, [query.data, f.sort]);
+  const fail = (title: string) => (e: unknown) => push({ tone: "error", title, description: errorMessage(e) });
+  const doPublish = (c: Challenge) => publish.mutate(c.id, { onSuccess: () => push({ tone: "success", title: "Challenge published", description: c.title }), onError: fail("Couldn't publish it") });
 
   const menu = (c: Challenge) => [
-    { id: "edit", label: "Edit challenge", onSelect: () => open({ kind: "challenge", challenge: c }) },
-    ...(c.status === "active" || c.status === "published" ? [{ id: "end", label: "End challenge", tone: "danger" as const, onSelect: () => setEnding(c) }] : []),
+    { id: "edit", label: c.status === "ended" ? "View challenge" : "Edit challenge", onSelect: () => open({ kind: "challenge", challenge: c }) },
+    ...(c.status === "draft" ? [{ id: "publish", label: "Publish", onSelect: () => doPublish(c) }] : []),
+    ...(c.status === "active" || c.status === "upcoming" ? [{ id: "end", label: "End challenge", tone: "danger" as const, divider: true, onSelect: () => setEnding(c) }] : []),
+    ...(c.participants === 0 ? [{ id: "delete", label: "Delete", tone: "danger" as const, divider: c.status === "draft" || c.status === "ended", onSelect: () => setDeleting(c) }] : []),
   ];
 
   const columns: DataTableColumn<Challenge>[] = [
@@ -94,7 +102,7 @@ export function ChallengesScreen() {
     { id: "start", header: "Start Date", cell: (c) => <span className="whitespace-nowrap text-ink">{shortDate(c.startsAt, true)}</span> },
     { id: "end", header: "End Date", cell: (c) => <span className="whitespace-nowrap text-ink">{shortDate(c.endsAt)}</span> },
     { id: "points", header: "Points", cell: (c) => <span className="whitespace-nowrap text-ink">{c.points} pts</span> },
-    { id: "type", header: "Type", cell: (c) => <Badge tone={TYPE[c.type].tone} className="whitespace-nowrap">{TYPE[c.type].label}</Badge> },
+    { id: "category", header: "Category", cell: (c) => <Badge tone="violet" className="whitespace-nowrap">{c.category || "—"}</Badge> },
     { id: "status", header: "Status", cell: (c) => <StatusPill status={c.status} /> },
     {
       id: "actions",
@@ -128,7 +136,17 @@ export function ChallengesScreen() {
               <ArrowDownUp className="size-4" aria-hidden /> Sort By : {SORT_LABEL[f.sort]}
             </>
           }
-          items={(Object.keys(SORT_LABEL) as ChallengeFilters["sort"][]).map((s) => ({ id: s, label: SORT_LABEL[s], onSelect: () => setF((x) => ({ ...x, sort: s, page: 1 })) }))}
+          items={(Object.keys(SORT_LABEL) as ChallengeFilters["sort"][]).map((s) => ({ id: s, label: SORT_LABEL[s], onSelect: () => setF((x) => ({ ...x, sort: s })) }))}
+        />
+        <DropdownMenu
+          label="Filter by status"
+          triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm hover:bg-surface-page"
+          trigger={
+            <>
+              <ListFilter className="size-4" aria-hidden /> {f.tab === "all" ? "All statuses" : STATUS[f.tab].label}
+            </>
+          }
+          items={TABS.map((t) => ({ id: t, label: `${t === "all" ? "All statuses" : STATUS[t].label}${query.data?.counts[t] ? ` (${query.data.counts[t]})` : ""}`, onSelect: () => setF((x) => ({ ...x, tab: t, page: 1 })) }))}
         />
       </div>
 
@@ -155,16 +173,22 @@ export function ChallengesScreen() {
                   <p className="mt-3 flex items-center gap-1.5 text-sm text-ink-muted"><Timer className="size-4" aria-hidden />{range(c)}</p>
                   <p className="mt-1.5 flex items-center gap-1.5 text-sm text-ink-muted"><UserRound className="size-4" aria-hidden />{formatNumber(c.participants)} Participants</p>
                   <div className="mt-4 grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      disabled={c.status !== "active" && c.status !== "published"}
-                      onClick={() => setEnding(c)}
-                      className="h-10 rounded-md border border-line text-sm hover:bg-surface-page disabled:opacity-40"
-                    >
-                      End Challenge
-                    </button>
+                    {c.status === "draft" ? (
+                      <button type="button" disabled={publish.isPending} onClick={() => doPublish(c)} className="h-10 rounded-md border border-line text-sm hover:bg-surface-page disabled:opacity-40">
+                        Publish
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={c.status !== "active" && c.status !== "upcoming"}
+                        onClick={() => setEnding(c)}
+                        className="h-10 rounded-md border border-line text-sm hover:bg-surface-page disabled:opacity-40"
+                      >
+                        End Challenge
+                      </button>
+                    )}
                     <button type="button" onClick={() => open({ kind: "challenge", challenge: c })} className="h-10 rounded-md bg-black text-sm text-white hover:bg-ink">
-                      Edit
+                      {c.status === "ended" ? "View" : "Edit"}
                     </button>
                   </div>
                 </div>
@@ -193,7 +217,40 @@ export function ChallengesScreen() {
         confirmLabel="End challenge"
         loading={end.isPending}
         onCancel={() => setEnding(null)}
-        onConfirm={() => ending && end.mutate(ending.id, { onSuccess: () => { push({ tone: "success", title: "Challenge ended" }); setEnding(null); } })}
+        onConfirm={() =>
+          ending &&
+          end.mutate(ending.id, {
+            onSuccess: () => {
+              push({ tone: "success", title: "Challenge ended", description: ending.title });
+              setEnding(null);
+            },
+            onError: (e) => {
+              setEnding(null);
+              fail("Couldn't end it")(e);
+            },
+          })
+        }
+      />
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title={`Delete “${deleting?.title}”?`}
+        description="Nobody has joined it yet, so it can be removed. This can't be undone."
+        confirmLabel="Delete challenge"
+        loading={del.isPending}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() =>
+          deleting &&
+          del.mutate(deleting.id, {
+            onSuccess: () => {
+              push({ tone: "success", title: "Challenge deleted", description: deleting.title });
+              setDeleting(null);
+            },
+            onError: (e) => {
+              setDeleting(null);
+              fail("Couldn't delete it")(e);
+            },
+          })
+        }
       />
     </Card>
   );

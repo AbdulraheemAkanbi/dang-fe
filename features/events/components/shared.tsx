@@ -2,7 +2,7 @@ import { CalendarDays } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
 import type { DangEvent, EventFormat } from "../types";
-import { bucketOf } from "../api/events.service";
+import { bucketOf } from "@/services/events.service";
 
 export const FORMAT_LABEL: Record<EventFormat, string> = {
   virtual: "Virtual",
@@ -66,6 +66,7 @@ const STATUS: Record<string, { label: string; dot: string }> = {
   drafts: { label: "Draft", dot: "bg-warning" },
   upcoming: { label: "Published", dot: "bg-success" },
   past: { label: "Ended", dot: "bg-ink-subtle" },
+  cancelled: { label: "Cancelled", dot: "bg-danger" },
 };
 
 export function EventStatusPill({ event }: { event: DangEvent }) {

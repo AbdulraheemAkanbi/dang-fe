@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { eventsService } from "../api/events.service";
-import type { EventFilters, EventInput } from "../types";
+import { eventsService } from "@/services/events.service";
+import type { CouponInput, EventFilters, EventInput } from "../types";
 
 export const eventKeys = {
   all: ["events"] as const,
@@ -10,6 +10,7 @@ export const eventKeys = {
   range: (from: string, to: string) => [...eventKeys.all, "range", from, to] as const,
   detail: (id: string) => [...eventKeys.all, "detail", id] as const,
   attendees: (id: string) => [...eventKeys.all, "attendees", id] as const,
+  coupons: (id: string) => [...eventKeys.all, "coupons", id] as const,
 };
 
 export function useEventsOverview(range: { from: string; to: string }) {
@@ -56,7 +57,7 @@ export function useAttendees(id: string | null) {
   });
 }
 
-/** Every events query derives from the same store, so mutations invalidate the whole module. */
+/** Mutations invalidate the whole module. */
 function useInvalidate() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: eventKeys.all });
@@ -85,4 +86,43 @@ export function useEndEvent() {
 export function useRestartEvent() {
   const onSuccess = useInvalidate();
   return useMutation({ mutationFn: (id: string) => eventsService.restart(id), onSuccess });
+}
+
+export function useUpdateEvent() {
+  const onSuccess = useInvalidate();
+  return useMutation({ mutationFn: (v: { id: string; input: Partial<EventInput> }) => eventsService.update(v.id, v.input), onSuccess });
+}
+
+export function useCancelEvent() {
+  const onSuccess = useInvalidate();
+  return useMutation({ mutationFn: (v: { id: string; reason: string; notify: boolean }) => eventsService.cancel(v.id, v.reason, v.notify), onSuccess });
+}
+
+export function useRemindEvent() {
+  return useMutation({ mutationFn: (v: { id: string; message?: string }) => eventsService.remind(v.id, v.message) });
+}
+
+export function useEventRecording() {
+  return useMutation({ mutationFn: (id: string) => eventsService.recordingUrl(id) });
+}
+
+export function useExportAttendees() {
+  return useMutation({ mutationFn: (id: string) => eventsService.exportAttendees(id) });
+}
+
+export function useCoupons(id: string | null) {
+  return useQuery({ queryKey: eventKeys.coupons(id ?? ""), queryFn: () => eventsService.coupons(id ?? ""), enabled: Boolean(id) });
+}
+
+export function useAddCoupon() {
+  const onSuccess = useInvalidate();
+  return useMutation({ mutationFn: (v: { id: string; coupon: CouponInput }) => eventsService.addCoupon(v.id, v.coupon), onSuccess });
+}
+
+export function useUpdateCoupon() {
+  const onSuccess = useInvalidate();
+  return useMutation({
+    mutationFn: (v: { id: string; couponId: string; patch: { isActive?: boolean; maxUses?: number; expiresAt?: string } }) => eventsService.updateCoupon(v.id, v.couponId, v.patch),
+    onSuccess,
+  });
 }

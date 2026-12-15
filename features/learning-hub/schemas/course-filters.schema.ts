@@ -7,7 +7,7 @@ export const courseFiltersSchema = z.object({
   search: z.string().catch(''),
   category: z.string().catch(''),
   instructor: z.string().catch(''),
-  accessTier: z.enum(['', 'free', 'insider', 'inner_circle']).catch(''),
+  accessTier: z.enum(['', 'free', 'baby', 'boss', 'leader', 'inner_circle']).catch(''),
   price: z.enum(['', 'free', 'paid']).catch(''),
   status: z.enum(['', 'published', 'draft']).catch(''),
   page: z.coerce.number().int().min(1).catch(1),
