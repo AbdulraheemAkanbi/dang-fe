@@ -20,8 +20,10 @@ import { useDashboardMembers } from "../hooks/use-dashboard";
 import type { DashboardMember, DashboardMemberFilters, MemberPlan, MemberSort } from "../types";
 
 const PLAN_TONE: Record<MemberPlan, NonNullable<BadgeProps["tone"]>> = {
-  Growth: "success",
-  Essential: "danger",
+  Free: "neutral",
+  "DANG Baby": "danger",
+  "DANG Boss": "success",
+  "DANG Leader": "info",
   "Inner Circle": "pink",
 };
 
@@ -61,12 +63,19 @@ function Engagement({ value }: { value: number }) {
   );
 }
 
+const STATUS: Record<DashboardMember["status"], { label: string; dot: string }> = {
+  active: { label: "Active", dot: "bg-success" },
+  inactive: { label: "Inactive", dot: "bg-ink-subtle" },
+  suspended: { label: "Suspended", dot: "bg-warning" },
+  banned: { label: "Banned", dot: "bg-danger" },
+};
+
 function StatusPill({ status }: { status: DashboardMember["status"] }) {
-  const active = status === "active";
+  const s = STATUS[status];
   return (
     <span className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[11px] text-ink">
-      <span className={cn("size-1.5 rounded-full", active ? "bg-danger" : "bg-ink-subtle")} />
-      {active ? "Active" : "Inactive"}
+      <span className={cn("size-1.5 rounded-full", s.dot)} />
+      {s.label}
     </span>
   );
 }

@@ -494,7 +494,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const { data, isPending } = useInbox(filter);
   const markRead = useMarkInboxRead();
   const go = (i: InboxItem) => {
-    if (!i.read) markRead.mutate([i.id]);
+    if (!i.read) markRead.mutate(i.id);
     onClose();
     router.push(i.href);
   };
@@ -502,8 +502,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   return (
     <>
       <PanelHeader title="Inbox" onClose={onClose}>
-        <Button variant="outline" size="sm" disabled={!data?.unread || markRead.isPending} onClick={() => markRead.mutate("all")}>
-          Mark all read
+        <Button variant="outline" size="sm" disabled={!data?.counts[filter] || markRead.isPending} onClick={() => markRead.mutate({ all: filter })}>
+          {filter === "all" ? "Mark all read" : "Mark these read"}
         </Button>
       </PanelHeader>
       <div role="tablist" aria-label="Inbox filter" className="flex shrink-0 gap-2 overflow-x-auto border-b border-line px-5 py-3">
@@ -552,6 +552,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
               );
             })}
         {data && data.items.length === 0 && <li className="px-5 py-12 text-center text-sm text-ink-muted">Nothing here.</li>}
+        {data && data.total > data.items.length && (
+          <li className="px-5 py-3 text-center text-xs text-ink-subtle">Showing the newest {data.items.length} of {data.total}. Items older than 90 days are cleared.</li>
+        )}
       </ul>
     </>
   );
@@ -571,7 +574,7 @@ function UrgentPanel({ onClose }: { onClose: () => void }) {
       </PanelHeader>
       <p className="flex shrink-0 items-center gap-2 bg-danger-soft px-5 py-2.5 text-xs text-danger">
         <CircleAlert className="size-4 shrink-0" aria-hidden />
-        Urgent means a crisis signal, or a promise about to be broken. Nothing else lands here.
+        Urgent means a crisis signal waiting on a person, an anonymous post past the 6-hour promise, or a ticket past the 24-hour reply promise.
       </p>
       <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
         {isPending && (

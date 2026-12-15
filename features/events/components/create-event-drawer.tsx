@@ -10,24 +10,25 @@ import { FileDropzone } from "@/components/ui/file-dropzone";
 import { FormField, type FieldControlProps } from "@/components/ui/form-field";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Select } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { zonedTimeToIso } from "@/lib/timezone";
 import { useToastStore } from "@/stores/toast-store";
-import { HOST } from "../data/mock";
 import { useCreateEvent } from "../hooks/use-events";
 import {
   basicsSchema,
   FORMAT_OPTIONS,
   KIND_OPTIONS,
   mediaSchema,
-  REGISTRATION_OPTIONS,
   scheduleSchema,
   TIMEZONE_OPTIONS,
   toEventInput,
   VISIBILITY_OPTIONS,
 } from "../schemas/event-form.schema";
 import { MemberEventCard } from "./member-card";
+import { errorMessage } from "@/services/core/api-error";
+
+/** Shown as the host in the member preview until the event is saved. */
+const HOST = { id: "dang", name: "DANG", username: "dang" };
 
 const schema = z.intersection(z.intersection(basicsSchema, scheduleSchema), mediaSchema);
 type Values = z.infer<typeof schema>;
@@ -36,9 +37,9 @@ const STEPS: { title: string; fields: FieldPath<Values>[] }[] = [
   { title: "Basic Details", fields: ["title", "kind", "category", "description", "format", "venue"] },
   {
     title: "Schedule & Access",
-    fields: ["startDate", "startTime", "endDate", "endTime", "price", "timezone", "registration", "capacity", "visibility"],
+    fields: ["startDate", "startTime", "endDate", "endTime", "price", "timezone", "capacity", "visibility"],
   },
-  { title: "Media & Publish", fields: ["tags", "cohosts", "moderators", "speakerDescription", "notify", "publish"] },
+  { title: "Media & Publish", fields: ["tags", "cohosts", "moderators", "publish"] },
 ];
 
 const DEFAULTS: Partial<Values> = {
@@ -52,14 +53,11 @@ const DEFAULTS: Partial<Values> = {
   endTime: "",
   price: "",
   timezone: "Africa/Lagos",
-  registration: "open",
   capacity: "",
   visibility: "members",
   tags: "",
   cohosts: [{ name: "" }],
   moderators: [{ name: "" }],
-  speakerDescription: "",
-  notify: true,
   publish: "published",
 };
 
@@ -114,7 +112,7 @@ function Body({ onClose }: { onClose: () => void }) {
           push({ tone: "success", title: e.status === "draft" ? "Event saved as draft" : "Event created", description: e.title });
           onClose();
         },
-        onError: (err) => push({ tone: "error", title: "Couldn't create the event", description: err.message }),
+        onError: (err) => push({ tone: "error", title: "Couldn't create the event", description: errorMessage(err) }),
       }),
     // Jump back to the first step that still has a problem.
     (errs) => {
@@ -268,9 +266,6 @@ function Body({ onClose }: { onClose: () => void }) {
               <FormField label="Timezone">
                 {(c) => <Select {...c} options={TIMEZONE_OPTIONS} className={softSelect} {...register("timezone")} />}
               </FormField>
-              <FormField label="Registration">
-                {(c) => <Select {...c} options={REGISTRATION_OPTIONS} className={softSelect} {...register("registration")} />}
-              </FormField>
               <FormField label="Capacity" error={errors.capacity?.message}>
                 {(c) => <input {...native(c)} type="number" min={1} placeholder="e.g. 200" className={soft} {...register("capacity")} />}
               </FormField>
@@ -331,32 +326,6 @@ function Body({ onClose }: { onClose: () => void }) {
                   </button>
                 </div>
               </Field>
-              <Field label="Speaker Description">
-                <Controller
-                  control={control}
-                  name="speakerDescription"
-                  render={({ field }) => (
-                    <RichTextEditor label="Speaker description" value={field.value} onChange={field.onChange} placeholder="Enter Description" contentClassName="min-h-[80px]" />
-                  )}
-                />
-              </Field>
-              <div className="border-t border-line pt-5">
-                <h4 className="text-lg font-medium">Additional Settings</h4>
-                <label className="mt-4 flex items-center justify-between gap-4 text-sm font-medium">
-                  Notification Settings
-                  <Controller
-                    control={control}
-                    name="notify"
-                    render={({ field }) => (
-                      <Switch
-                        checked={field.value}
-                        onChange={(e) => field.onChange(e.target.checked)}
-                        className="h-7 w-12 [&>input:checked~span:last-child]:translate-x-5 [&>span:last-child]:size-6"
-                      />
-                    )}
-                  />
-                </label>
-              </div>
               <FormField label="Publish Status">
                 {(c) => (
                   <Select

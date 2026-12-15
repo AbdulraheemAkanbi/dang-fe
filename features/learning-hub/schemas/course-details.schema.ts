@@ -25,7 +25,7 @@ export const courseDetailsSchema = z
       .min(1, 'Course title is required')
       .min(3, 'Title must be at least 3 characters')
       .max(120, 'Title must be 120 characters or fewer'),
-    description: z.string().trim().max(2000, 'Description must be 2,000 characters or fewer'),
+    description: z.string().trim().max(5000, 'Description must be 5,000 characters or fewer'),
     /** Optional for drafts; enforce at Review & Publish. */
     category: z.string(),
     estimatedDuration: z
@@ -38,6 +38,8 @@ export const courseDetailsSchema = z
     learningObjectives: z.string(),
     requirements: z.string(),
     certificate: z.boolean(),
+    accessTier: z.enum(['free', 'baby', 'boss', 'leader', 'inner_circle']),
+    instructorName: z.string().trim().max(100, 'Keep the name under 100 characters'),
   })
   .superRefine((values, ctx) => {
     if (values.isFree) return;
@@ -65,6 +67,8 @@ export const COURSE_DETAILS_DEFAULTS: CourseDetailsFormValues = {
   learningObjectives: '',
   requirements: '',
   certificate: false,
+  accessTier: 'free',
+  instructorName: '',
 };
 
 const splitLines = (text: string): string[] =>
@@ -92,5 +96,7 @@ export function toCreateCoursePayload(
     issuesCertificate: values.certificate,
     coverImage: values.coverImage,
     status,
+    accessTier: values.accessTier,
+    instructorName: values.instructorName,
   };
 }

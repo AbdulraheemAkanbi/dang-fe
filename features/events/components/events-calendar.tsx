@@ -27,7 +27,7 @@ const TONES: Record<Tone, { label: string; dot: string; bar: string }> = {
 };
 
 function toneOf(e: DangEvent): Tone {
-  if (e.kind === "community") return "inner";
+  if (e.visibility === "inner-circle") return "inner";
   if (/leader/i.test(e.category) || /leader/i.test(e.title)) return "leader";
   return e.format === "virtual" ? "online" : e.format === "hybrid" ? "hybrid" : "inperson";
 }

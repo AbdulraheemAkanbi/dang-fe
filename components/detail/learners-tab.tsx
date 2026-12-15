@@ -8,7 +8,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
-import { DateFilter } from "@/components/ui/date-filter";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
@@ -17,7 +16,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useRowSelection } from "../../features/learning-hub/hooks/use-row-selection";
 import { useUrlFilters } from "../../features/learning-hub/hooks/use-url-filters";
 import { formatShortDate } from "@/lib/format";
-import { TIER_OPTIONS } from "../../features/learning-hub/data/options";
+import { LEARNER_TIER_OPTIONS as TIER_OPTIONS } from "../../features/learning-hub/data/options";
 import { useLearners } from "../../features/learning-hub/hooks/use-learning-hub";
 import {
   learnerFiltersSchema,
@@ -40,7 +39,7 @@ export function LearnersTab() {
     filters: {
       search: string;
       status: "" | "completed" | "in_progress" | "not_started";
-      tier: "" | "free" | "insider" | "inner_circle";
+      tier: "" | "free" | "baby" | "boss" | "leader";
       enrolledOn: string;
       page: number;
       pageSize: 10 | 20 | 50;
@@ -168,11 +167,6 @@ export function LearnersTab() {
           onChange={(e) =>
             update({ tier: e.target.value as LearnerFilters["tier"] })
           }
-        />
-        <DateFilter
-          label="Enrollment Date"
-          value={filters.enrolledOn}
-          onChange={(enrolledOn) => update({ enrolledOn })}
         />
       </div>
 

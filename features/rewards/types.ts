@@ -1,26 +1,50 @@
 import type { PlanId } from "@/features/members/types";
 import type { Paginated, Trend } from "@/types/common";
 
-export type ActionCategory = "community" | "events" | "challenges" | "learning";
-export type Frequency = "per-action" | "per-day" | "per-week" | "once";
+/** The API's minimum tiers (`minTier`). */
+export type RewardTier = "free" | "baby" | "boss" | "leader" | "inner_circle";
+
+/** How often a point rule pays: per action (NONE), up to N a day/week/month, or N times ever. */
+export type LimitPeriod = "none" | "day" | "week" | "month" | "ever";
+
+/** A member activity a rule can reward (`/admin/rewards/triggers`). */
+export interface Trigger {
+  code: string;
+  label: string;
+  /** False when the app doesn't report this activity yet. */
+  live: boolean;
+}
 
 export interface PointAction {
   id: string;
   name: string;
   description: string;
-  category: ActionCategory;
+  /** Free text on the API; the design's four get coloured tags. */
+  category: string;
+  trigger: string;
   points: number;
-  frequency: Frequency;
+  limitPeriod: LimitPeriod;
+  limitCount: number;
+  minTier: RewardTier;
+  /** Points come back off if the post or reply is removed. */
+  revokeIfRemoved: boolean;
+  /** Can be picked for Today's three. */
+  dailyTask: boolean;
   active: boolean;
-  excludeSpam: boolean;
-  requireApproval: boolean;
-  /** Empty = all tiers. */
-  tiers: PlanId[];
+  /** Times it has been awarded. */
+  awarded: number;
 }
 
-export type ChallengeStatus = "draft" | "published" | "active" | "ended";
-export type ChallengeType = "personal-growth" | "virtual" | "in-person";
-export type GoalKind = "actions" | "streak" | "posts" | "events";
+export type PointActionInput = Omit<PointAction, "id" | "awarded">;
+
+/** draft → upcoming → active → ended. */
+export type ChallengeStatus = "draft" | "upcoming" | "active" | "ended";
+
+export interface ChallengeGoal {
+  actionId: string;
+  actionName?: string;
+  target: number;
+}
 
 export interface Challenge {
   id: string;
@@ -28,7 +52,6 @@ export interface Challenge {
   subtitle: string;
   description: string;
   category: string;
-  type: ChallengeType;
   coverUrl?: string;
   startsAt: string;
   endsAt: string;
@@ -38,30 +61,60 @@ export interface Challenge {
   /** 0–100 of participants who finished. */
   completion: number;
   allowLateJoiners: boolean;
-  goal: { kind: GoalKind; target: number; days: number };
-  anyOrder: boolean;
+  goals: ChallengeGoal[];
   oncePerDay: boolean;
   publicProgress: boolean;
   badgeId: string | null;
 }
 
-export type ChallengeInput = Omit<Challenge, "id" | "participants" | "completion">;
+export interface ChallengeInput {
+  title: string;
+  subtitle: string;
+  description: string;
+  category: string;
+  /** A newly picked file; uploaded as CHALLENGE_COVER. */
+  cover?: File | null;
+  removeCover?: boolean;
+  startsAt: string;
+  endsAt: string;
+  points: number;
+  allowLateJoiners: boolean;
+  goals: ChallengeGoal[];
+  oncePerDay: boolean;
+  publicProgress: boolean;
+  badgeId: string | null;
+  publish: boolean;
+}
 
-export type Rarity = "common" | "rare" | "legendary";
+export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
+export type BadgeCriterion = "posts_30_days" | "replies_30_days" | "check_ins_7_days" | "streak_days" | "challenges_completed" | "lifetime_points" | "manual";
 
 export interface Badge {
   id: string;
   emoji: string;
+  imageUrl?: string;
   name: string;
   rarity: Rarity;
   description: string;
-  criteria: string;
+  criterion: BadgeCriterion;
+  threshold: number | null;
   points: number;
   earnedBy: number;
+  active: boolean;
+  /** Card colour, from the rarity (the API has no colour). */
   tint: "green" | "pink" | "amber" | "blue" | "violet";
 }
 
-export type BadgeInput = Omit<Badge, "id" | "earnedBy">;
+export interface BadgeInput {
+  emoji: string;
+  name: string;
+  description: string;
+  rarity: Rarity;
+  criterion: BadgeCriterion;
+  threshold: number | null;
+  points: number;
+  active: boolean;
+}
 
 export interface StreakMilestone {
   id: string;
@@ -69,6 +122,8 @@ export interface StreakMilestone {
   name: string;
   emoji: string;
   points: number;
+  active: boolean;
+  reached: number;
 }
 
 export interface LeaderEntry {
@@ -95,12 +150,13 @@ export interface RewardsOverview {
   quickStats: { id: string; label: string; value: number; change: number }[];
   topChallenges: Challenge[];
   topMembers: LeaderEntry[];
-  /** The signed-in admin's own position, for the "YOU" row. */
-  you: { rank: number; of: number; points: number };
-  updatedAt: string;
+  /** The signed-in admin's own position, when the API sends it. */
+  you?: { rank: number; of: number; points: number };
+  updatedAt?: string;
 }
 
 export type LeaderSort = "rank" | "points" | "streak" | "movement";
+export type LeaderPeriod = "week" | "month" | "all";
 
 export interface ListFilters {
   search: string;
@@ -113,33 +169,37 @@ export interface ActionFilters extends ListFilters {
 }
 
 export interface ChallengeFilters extends ListFilters {
+  tab: "all" | ChallengeStatus;
   sort: "newest" | "oldest" | "participants";
 }
 
 export interface LeaderFilters extends ListFilters {
   sort: LeaderSort;
+  period: LeaderPeriod;
 }
+
+export type HistorySource = "action" | "challenge" | "badge" | "streak" | "adjustment" | "reversal" | "daily_tasks" | "purchase";
 
 export interface PointsHistoryItem {
   id: string;
   date: string;
   activity: string;
   context: string;
-  balance: number;
-  source: "Challenge" | "Daily Action" | "Points Rule" | "Badge" | "Streak";
+  balance: number | null;
+  source: HistorySource;
   points: number;
 }
 
 export interface MemberRewards {
-  rank: number;
+  rank: number | null;
   totalPoints: number;
   currentStreak: number;
   challengesCompleted: number;
   badges: Badge[];
   participation: { id: string; title: string; members: number; progress: number; coverUrl?: string }[];
-  history: PointsHistoryItem[];
 }
 
 export type ActionList = Paginated<PointAction>;
-export type ChallengeList = Paginated<Challenge>;
+export type ChallengeList = Paginated<Challenge> & { counts: Record<"all" | ChallengeStatus, number> };
 export type LeaderList = Paginated<LeaderEntry>;
+export type HistoryList = Paginated<PointsHistoryItem>;

@@ -2,8 +2,10 @@ import type { Paginated } from "@/types/common";
 
 export type KpiTone = "blue" | "orange" | "purple" | "pink";
 
+export type KpiId = "total-members" | "new-members" | "active-members" | "engagement" | "revenue";
+
 export interface Kpi {
-  id: string;
+  id: KpiId;
   label: string;
   value: number;
   changePercent: number;
@@ -13,7 +15,7 @@ export interface Kpi {
 }
 
 export interface AttentionItem {
-  id: "anonymous-posts" | "reported-content" | "expiring-subscriptions";
+  id: "anonymous-posts" | "reported-content" | "expiring-subscriptions" | "crisis-signals" | "failed-payments";
   count: number;
   label: string;
   caption: string;
@@ -22,11 +24,15 @@ export interface AttentionItem {
 
 export type GrowthMetric = "overview" | "revenue" | "engagements" | "content";
 
+/** One month of `/admin/dashboard/growth`. */
 export interface GrowthPoint {
   label: string;
   total: number;
   active: number;
   signups: number;
+  engagements: number;
+  content: number;
+  revenue: number;
 }
 
 export interface CalendarEvent {
@@ -36,7 +42,7 @@ export interface CalendarEvent {
   hosts: { name: string; avatarUrl?: string }[];
 }
 
-export type ActivityKind = "course" | "discussion" | "members" | "event";
+export type ActivityKind = "course" | "discussion" | "members" | "event" | "content";
 
 export interface Activity {
   id: string;
@@ -52,21 +58,14 @@ export interface ActiveSpace {
   members: number;
   /** Share of members active this period, 0–100. */
   activity: number;
+  /** Empty when the space has no cover. */
   coverUrl: string;
   recentAvatars: string[];
 }
 
-export interface DashboardOverview {
-  kpis: Kpi[];
-  attention: AttentionItem[];
-  growth: Record<GrowthMetric, GrowthPoint[]>;
-  events: CalendarEvent[];
-  activities: Activity[];
-  spaces: ActiveSpace[];
-}
 
-export type MemberPlan = "Essential" | "Growth" | "Inner Circle";
-export type MemberStatus = "active" | "inactive";
+export type MemberPlan = "Free" | "DANG Baby" | "DANG Boss" | "DANG Leader" | "Inner Circle";
+export type MemberStatus = "active" | "inactive" | "suspended" | "banned";
 
 export interface DashboardMember {
   id: string;

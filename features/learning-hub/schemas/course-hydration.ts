@@ -18,6 +18,8 @@ export function toCourseDetailsFormValues(
     learningObjectives: course.learningObjectives.join("\n"),
     requirements: course.requirements.join("\n"),
     certificate: course.issuesCertificate,
+    accessTier: course.accessTier,
+    instructorName: course.instructor.name === "DANG" ? "" : course.instructor.name,
   };
 }
 

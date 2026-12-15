@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/badge";
-import type { MembershipTier } from "@/types/common";
 import { TIER_LABELS } from "@/features/learning-hub/data/options";
 import type {
   CourseSessionStatus,
+  CourseTier,
   LearnerStatus,
 } from "@/features/learning-hub/types";
 
@@ -19,12 +19,14 @@ export function LearnerStatusBadge({ status }: { status: LearnerStatus }) {
   return <Badge tone={tone}>{label}</Badge>;
 }
 
-const TIER_TONE: Record<MembershipTier, "warning" | "pink" | "violet"> = {
+const TIER_TONE: Record<CourseTier, "warning" | "pink" | "violet"> = {
   free: "warning",
-  insider: "pink",
+  baby: "pink",
+  boss: "pink",
+  leader: "violet",
   inner_circle: "violet",
 };
-export function TierBadge({ tier }: { tier: MembershipTier }) {
+export function TierBadge({ tier }: { tier: CourseTier }) {
   return <Badge tone={TIER_TONE[tier]}>{TIER_LABELS[tier]}</Badge>;
 }
 

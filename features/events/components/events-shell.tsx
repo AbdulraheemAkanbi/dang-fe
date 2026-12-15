@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { TabNav, type TabNavItem } from "@/components/ui/tab-nav";
 import { useToastStore } from "@/stores/toast-store";
-import { eventsService } from "../api/events.service";
+import { eventsService } from "@/services/events.service";
 import { CreateEventDrawer } from "./create-event-drawer";
 
 const TABS: readonly TabNavItem[] = [

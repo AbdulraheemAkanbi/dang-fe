@@ -10,6 +10,7 @@ import { createId } from "@/lib/id";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
 import { formatElapsed } from "../components/format";
+import { errorMessage } from "@/services/core/api-error";
 import { useEndEvent, useEvent, useRestartEvent } from "../hooks/use-events";
 import type { DangEvent } from "../types";
 import { MeetingPanel, type ChatMessage, type Participant } from "./meeting-panel";
@@ -59,6 +60,7 @@ function Studio({ event }: { event: DangEvent }) {
   }, [phase]);
 
   const restart = useRestartEvent();
+  const pushToast = useToastStore((s) => s.push);
   const shared = { media, effects, setEffects, effectsOpen, setEffectsOpen, openSettings: () => setSettingsOpen(true) };
 
   return (
@@ -99,6 +101,7 @@ function Studio({ event }: { event: DangEvent }) {
                 media.retry();
                 setPhase("starting");
               },
+              onError: (e) => pushToast({ tone: "error", title: "Can’t restart", description: errorMessage(e) }),
             })
           }
         />

@@ -1,13 +1,8 @@
 import { SearchInput } from '@/components/ui/search-input';
 import { Select } from '@/components/ui/select';
 import type { CourseFilters } from '../../schemas/course-filters.schema';
-import {
-  CATEGORY_OPTIONS,
-  INSTRUCTOR_OPTIONS,
-  PRICE_OPTIONS,
-  STATUS_OPTIONS,
-  TIER_OPTIONS,
-} from '../../data/options';
+import { STATUS_OPTIONS, TIER_OPTIONS } from '../../data/options';
+import { useCategoryOptions } from '../../hooks/use-learning-hub';
 
 interface CoursesToolbarProps {
   filters: CourseFilters;
@@ -17,6 +12,7 @@ interface CoursesToolbarProps {
 }
 
 export function CoursesToolbar({ filters, searchValue, onSearchChange, onFilterChange }: CoursesToolbarProps) {
+  const categories = useCategoryOptions();
   return (
     <div className="flex flex-wrap items-center gap-3">
       <SearchInput
@@ -30,17 +26,9 @@ export function CoursesToolbar({ filters, searchValue, onSearchChange, onFilterC
         variant="filter"
         aria-label="Filter by category"
         placeholder="Category"
-        options={CATEGORY_OPTIONS}
+        options={categories}
         value={filters.category}
         onChange={(e) => onFilterChange({ category: e.target.value })}
-      />
-      <Select
-        variant="filter"
-        aria-label="Filter by instructor"
-        placeholder="Instructor"
-        options={INSTRUCTOR_OPTIONS}
-        value={filters.instructor}
-        onChange={(e) => onFilterChange({ instructor: e.target.value })}
       />
       <Select
         variant="filter"
@@ -49,14 +37,6 @@ export function CoursesToolbar({ filters, searchValue, onSearchChange, onFilterC
         options={TIER_OPTIONS}
         value={filters.accessTier}
         onChange={(e) => onFilterChange({ accessTier: e.target.value as CourseFilters['accessTier'] })}
-      />
-      <Select
-        variant="filter"
-        aria-label="Filter by price"
-        placeholder="Price"
-        options={PRICE_OPTIONS}
-        value={filters.price}
-        onChange={(e) => onFilterChange({ price: e.target.value as CourseFilters['price'] })}
       />
       <Select
         variant="filter"

@@ -39,14 +39,6 @@ export const sessionSchema = z.object({
   startTime: z.string().min(1, "Start time is required"),
   timeZone: z.string().min(1),
   durationMins: z.string().min(1, "Duration is required"),
-  requiredTier: z.enum(["free", "insider", "inner_circle"]),
-  participantLimit: z
-    .string()
-    .trim()
-    .refine(
-      (v) => v === "" || /^[1-9]\d*$/.test(v),
-      "Enter a whole number greater than 0"
-    ),
 });
 export type SessionFormValues = z.infer<typeof sessionSchema>;
 
@@ -57,8 +49,6 @@ export const SESSION_DEFAULTS: SessionFormValues = {
   startTime: "",
   timeZone: "Africa/Lagos",
   durationMins: "60",
-  requiredTier: "free",
-  participantLimit: "",
 };
 
 export function toSessionPayload(
@@ -72,8 +62,5 @@ export function toSessionPayload(
     startsAt: zonedTimeToIso(values.date, values.startTime, values.timeZone),
     timeZone: values.timeZone,
     durationMins: Number(values.durationMins),
-    requiredTier: values.requiredTier,
-    participantLimit:
-      values.participantLimit === "" ? null : Number(values.participantLimit),
   };
 }

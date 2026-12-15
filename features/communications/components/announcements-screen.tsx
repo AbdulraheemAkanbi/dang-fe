@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Clock, Copy, Eye, Megaphone, MoreVertical, Pencil, Trash2, Users } from "lucide-react";
+import { CircleCheck, Clock, Copy, Eye, Megaphone, MoreVertical, Pencil, RotateCcw, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,8 +14,9 @@ import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatNumber } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
-import { CHANNEL_LABEL, TIER_LABEL } from "../data/mock";
-import { useAnnouncements, useCommsStats, useDeleteAnnouncement, useDuplicateAnnouncement, useUnschedule } from "../hooks/use-communications";
+import { errorMessage } from "@/services/core/api-error";
+import { CHANNEL_LABEL } from "../data/mock";
+import { useAnnouncements, useCommsStats, useDeleteAnnouncement, useDuplicateAnnouncement, useRetryAnnouncement, useUnschedule } from "../hooks/use-communications";
 import type { Announcement, AnnouncementFilters, Channel } from "../types";
 import { AnnouncementStatusBadge, AudienceCell, ChannelChips, dateTime, shortWhen, useCommsUi } from "./shared";
 
@@ -32,6 +33,7 @@ export function AnnouncementsScreen() {
   const unschedule = useUnschedule();
   const del = useDeleteAnnouncement();
   const duplicate = useDuplicateAnnouncement();
+  const retry = useRetryAnnouncement();
   const [cancelling, setCancelling] = useState<Announcement | null>(null);
   const [deleting, setDeleting] = useState<Announcement | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -41,15 +43,26 @@ export function AnnouncementsScreen() {
     setF((x) => ({ ...x, page: 1, ...p }));
     setSelected(new Set());
   };
-  const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." });
-  const dup = (a: Announcement) => duplicate.mutate(a.id, { onSuccess: (c) => (toast({ tone: "success", title: "Duplicated", description: "Saved as a draft" }), setCompose(c.id)), onError: fail });
+  const fail = (title: string) => (e: unknown) => toast({ tone: "error", title, description: errorMessage(e) });
+  const dup = (a: Announcement) => duplicate.mutate(a.id, { onSuccess: (c) => (toast({ tone: "success", title: "Duplicated", description: "Saved as a draft" }), setCompose(c.id)), onError: fail("Couldn’t duplicate it") });
+  const doRetry = (a: Announcement) =>
+    retry.mutate(a.id, { onSuccess: () => toast({ tone: "success", icon: Megaphone, title: "Retrying the failed sends", description: a.title }), onError: fail("Couldn’t retry") });
 
   const menu = (a: Announcement): DropdownMenuItem[] =>
-    a.status === "sent"
+    a.status === "sent" || a.status === "sending"
       ? [
           { id: "view", label: "View", icon: icon(Eye), onSelect: () => setCompose(a.id) },
           { id: "dup", label: "Duplicate", icon: icon(Copy), onSelect: () => dup(a) },
+          ...(a.failed ? [{ id: "retry", label: `Retry ${a.failed} failed`, icon: icon(RotateCcw), onSelect: () => doRetry(a) }] : []),
+          { id: "delete", label: "Delete", tone: "danger" as const, divider: true, icon: icon(Trash2), onSelect: () => setDeleting(a) },
         ]
+      : a.status === "failed"
+        ? [
+            { id: "retry", label: "Retry the failed sends", icon: icon(RotateCcw), onSelect: () => doRetry(a) },
+            { id: "edit", label: "Edit", icon: icon(Pencil), onSelect: () => setCompose(a.id) },
+            { id: "dup", label: "Duplicate", icon: icon(Copy), onSelect: () => dup(a) },
+            { id: "delete", label: "Delete", tone: "danger" as const, divider: true, icon: icon(Trash2), onSelect: () => setDeleting(a) },
+          ]
       : [
           { id: "edit", label: "Edit", icon: icon(Pencil), onSelect: () => setCompose(a.id) },
           { id: "dup", label: "Duplicate", icon: icon(Copy), onSelect: () => dup(a) },
@@ -163,16 +176,14 @@ export function AnnouncementsScreen() {
             label="Audience"
             value={f.audience}
             onChange={(audience) => patch({ audience })}
-            trigger={f.audience === "all" ? "Audience" : f.audience === "space" ? "A space" : TIER_LABEL[f.audience]}
+            trigger={f.audience === "all" ? "Audience" : f.audience === "space" ? "A space" : "By tier"}
             className="w-auto min-w-[110px]"
             menuClassName="w-[220px]"
             align="end"
             options={[
               { value: "all", label: "All audiences" },
-              { value: "baby", label: "Dang Baby", divider: true },
-              { value: "boss", label: "Dang Boss" },
-              { value: "leader", label: "Dang Leader" },
-              { value: "space", label: "A specific space", divider: true },
+              { value: "tiers", label: "By membership tier", divider: true },
+              { value: "space", label: "A specific space" },
             ]}
           />
           <OptionPicker
@@ -183,7 +194,7 @@ export function AnnouncementsScreen() {
             className="w-auto min-w-[110px]"
             menuClassName="w-[200px]"
             align="end"
-            options={[{ value: "all" as const, label: "Any channel" }, ...(["push", "in_app", "email"] as Channel[]).map((c, i) => ({ value: c, label: CHANNEL_LABEL[c], divider: i === 0 }))]}
+            options={[{ value: "all" as const, label: "Any channel" }, ...(["push", "in_app"] as Channel[]).map((c, i) => ({ value: c, label: CHANNEL_LABEL[c], divider: i === 0 }))]}
           />
         </div>
 
@@ -216,7 +227,7 @@ export function AnnouncementsScreen() {
         icon={<Clock className="size-5" aria-hidden />}
         tile="bg-[#fdf0e3] text-[#c2701f]"
         title="Cancel this scheduled announcement?"
-        description={cancelling?.at ? `${cancelling.title} is queued for ${shortWhen(cancelling.at)}. Cancelling moves it back to drafts and nothing is sent.` : ""}
+        description={cancelling?.at ? `${cancelling.title} is queued for ${shortWhen(cancelling.at)}. Cancelling moves it back to drafts. If some time zones already got it, the rest are stopped.` : ""}
         confirmLabel="Cancel it"
         cancelLabel="Keep it scheduled"
         confirmVariant="primary"
@@ -229,7 +240,7 @@ export function AnnouncementsScreen() {
               toast({ tone: "success", title: "Schedule cancelled", description: `${cancelling.title} is back in drafts` });
               setCancelling(null);
             },
-            onError: fail,
+            onError: fail("Couldn’t cancel the schedule"),
           })
         }
       />
@@ -238,7 +249,7 @@ export function AnnouncementsScreen() {
         icon={<Trash2 className="size-5" aria-hidden />}
         tile="bg-danger-soft text-danger"
         title="Delete this announcement?"
-        description={`${deleting?.title || "This draft"} will be removed permanently. This cannot be undone.`}
+        description={deleting?.status === "draft" ? `${deleting?.title || "This draft"} will be removed permanently. This cannot be undone.` : `${deleting?.title} leaves the history. Notifications members already got stay with them. This cannot be undone.`}
         confirmLabel="Delete announcement"
         confirmVariant="danger"
         loading={del.isPending}
@@ -251,7 +262,7 @@ export function AnnouncementsScreen() {
               setDeleting(null);
               setSelected(new Set());
             },
-            onError: fail,
+            onError: fail("Couldn’t delete it"),
           })
         }
       />

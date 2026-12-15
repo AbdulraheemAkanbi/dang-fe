@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { announcementsService } from "@/services/announcements.service";
+import { supportService } from "@/services/support.service";
 import { communicationsService as svc } from "../api/communications.service";
-import type { AnnouncementFilters, AnnouncementInput, Attachment, HelpCategory, HelpQuestion, TicketFilters, TicketPriority } from "../types";
+import type { Announcement, AnnouncementFilters, AnnouncementInput, Attachment, Audience, HelpCategory, HelpQuestion, TicketFilters, TicketOutcome, TicketPriority } from "../types";
 
 export const commsKeys = {
   all: ["communications"] as const,
@@ -10,20 +12,28 @@ export const commsKeys = {
   supportStats: () => [...commsKeys.all, "support-stats"] as const,
   tickets: (f: TicketFilters) => [...commsKeys.all, "tickets", f] as const,
   ticket: (id: string) => [...commsKeys.all, "ticket", id] as const,
+  agents: () => [...commsKeys.all, "agents"] as const,
+  savedReplies: () => [...commsKeys.all, "saved-replies"] as const,
+  reach: (a: Audience) => [...commsKeys.all, "reach", a] as const,
   helpStats: () => [...commsKeys.all, "help-stats"] as const,
   categories: () => [...commsKeys.all, "categories"] as const,
   questions: (categoryId: string, search: string) => [...commsKeys.all, "questions", categoryId, search] as const,
 };
 
-export const useCommsStats = () => useQuery({ queryKey: commsKeys.stats(), queryFn: () => svc.getStats() });
+export const useCommsStats = () => useQuery({ queryKey: commsKeys.stats(), queryFn: announcementsService.stats });
 export const useAnnouncements = (f: AnnouncementFilters) =>
-  useQuery({ queryKey: commsKeys.announcements(f), queryFn: () => svc.listAnnouncements(f), placeholderData: keepPreviousData });
+  useQuery({ queryKey: commsKeys.announcements(f), queryFn: () => announcementsService.list(f), placeholderData: keepPreviousData });
 export const useAnnouncement = (id: string | null) =>
-  useQuery({ queryKey: commsKeys.announcement(id ?? ""), queryFn: () => svc.getAnnouncement(id ?? ""), enabled: id !== null });
+  useQuery({ queryKey: commsKeys.announcement(id ?? ""), queryFn: () => announcementsService.get(id ?? ""), enabled: id !== null });
+/** Members an audience reaches (`/admin/announcements/audience`). */
+export const useAudienceReach = (a: Audience, enabled = true) =>
+  useQuery({ queryKey: commsKeys.reach(a), queryFn: () => announcementsService.reach(a), enabled: enabled && (a.kind !== "tiers" || a.tiers.length > 0) && (a.kind !== "space" || Boolean(a.spaceId)), staleTime: 60_000, placeholderData: keepPreviousData });
 
-export const useSupportStats = () => useQuery({ queryKey: commsKeys.supportStats(), queryFn: () => svc.supportStats() });
-export const useTickets = (f: TicketFilters) => useQuery({ queryKey: commsKeys.tickets(f), queryFn: () => svc.listTickets(f), placeholderData: keepPreviousData });
-export const useTicket = (id: string) => useQuery({ queryKey: commsKeys.ticket(id), queryFn: () => svc.getTicket(id) });
+export const useSupportStats = () => useQuery({ queryKey: commsKeys.supportStats(), queryFn: supportService.stats });
+export const useTickets = (f: TicketFilters) => useQuery({ queryKey: commsKeys.tickets(f), queryFn: () => supportService.list(f), placeholderData: keepPreviousData });
+export const useTicket = (id: string) => useQuery({ queryKey: commsKeys.ticket(id), queryFn: () => supportService.get(id) });
+export const useSupportAgents = () => useQuery({ queryKey: commsKeys.agents(), queryFn: supportService.assignees, staleTime: 5 * 60_000 });
+export const useSavedReplies = (enabled = true) => useQuery({ queryKey: commsKeys.savedReplies(), queryFn: supportService.savedReplies, enabled });
 
 export const useHelpStats = () => useQuery({ queryKey: commsKeys.helpStats(), queryFn: () => svc.helpStats() });
 export const useCategories = (enabled = true) => useQuery({ queryKey: commsKeys.categories(), queryFn: () => svc.listCategories(), enabled });
@@ -35,16 +45,22 @@ function useCommsMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>)
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: commsKeys.all }) });
 }
 
-export const useSaveAnnouncement = () => useCommsMutation((v: { id: string | null; input: AnnouncementInput }) => svc.saveAnnouncement(v.id, v.input));
-export const useUnschedule = () => useCommsMutation((id: string) => svc.unschedule(id));
-export const useDuplicateAnnouncement = () => useCommsMutation((id: string) => svc.duplicate(id));
-export const useDeleteAnnouncement = () => useCommsMutation((id: string) => svc.deleteAnnouncement(id));
+export const useSaveAnnouncement = () =>
+  useCommsMutation((v: { id: string | null; input: AnnouncementInput; current?: Announcement }) => announcementsService.save(v.id, v.input, v.current));
+export const useUnschedule = () => useCommsMutation((id: string) => announcementsService.cancel(id));
+export const useRetryAnnouncement = () => useCommsMutation((id: string) => announcementsService.retry(id));
+export const useDuplicateAnnouncement = () => useCommsMutation((id: string) => announcementsService.duplicate(id));
+export const useDeleteAnnouncement = () => useCommsMutation((id: string) => announcementsService.remove(id));
 
-export const useUpdateTicket = () => useCommsMutation((v: { id: string; priority?: TicketPriority; assigneeId?: string | null }) => svc.updateTicket(v.id, v));
+export const useUpdateTicket = () =>
+  useCommsMutation((v: { id: string; priority?: TicketPriority; categoryId?: string; assigneeId?: string | null }) => supportService.update(v.id, v));
+export const useAssignToMe = () => useCommsMutation((id: string) => supportService.assignToMe(id));
 export const useReply = () =>
-  useCommsMutation((v: { id: string; body: string; internal: boolean; attachments: Attachment[]; resolve: boolean }) => svc.reply(v.id, v.body, v.internal, v.attachments, v.resolve));
-export const useResolveTicket = () => useCommsMutation((v: { id: string; closing: string }) => svc.resolve(v.id, v.closing));
-export const useReopenTicket = () => useCommsMutation((id: string) => svc.reopen(id));
+  useCommsMutation((v: { id: string; body: string; internal: boolean; attachments: Attachment[]; resolve: boolean; outcome?: TicketOutcome }) => supportService.reply(v.id, v));
+export const useResolveTicket = () => useCommsMutation((v: { id: string; closing: string; outcome: TicketOutcome }) => supportService.resolve(v.id, v.closing, v.outcome));
+export const useAddSavedReply = () => useCommsMutation((v: { title: string; body: string }) => supportService.addSavedReply(v));
+export const useUpdateSavedReply = () => useCommsMutation((v: { id: string; title?: string; body?: string }) => supportService.updateSavedReply(v.id, v));
+export const useDeleteSavedReply = () => useCommsMutation((id: string) => supportService.deleteSavedReply(id));
 
 export const useSaveCategory = () => useCommsMutation((v: { id: string | null; values: Omit<HelpCategory, "id"> }) => svc.saveCategory(v.id, v.values));
 export const useCreateQuestion = () => useCommsMutation((categoryId: string) => svc.createQuestion(categoryId));

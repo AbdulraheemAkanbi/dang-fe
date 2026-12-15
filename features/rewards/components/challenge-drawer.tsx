@@ -1,55 +1,47 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Controller, useForm, useWatch, type Control } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch, type Control } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { FormField } from "@/components/ui/form-field";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { useBadges, useSaveChallenge } from "../hooks/use-rewards";
-import type { Challenge, ChallengeInput, GoalKind } from "../types";
+import { useAllActions, useBadges, useSaveChallenge } from "../hooks/use-rewards";
+import type { Challenge, ChallengeInput } from "../types";
 import { native, softField, toggleClass } from "./action-drawer";
 
 const CATEGORIES = ["Personal Growth", "Wellness", "Finance", "Career", "Community", "Learning"];
-const GOALS: { value: GoalKind; label: string; unit: string }[] = [
-  { value: "actions", label: "Complete a set of actions", unit: "actions" },
-  { value: "streak", label: "Keep a daily streak", unit: "day streak" },
-  { value: "posts", label: "Publish posts", unit: "posts" },
-  { value: "events", label: "Attend events", unit: "events" },
-];
 
 const ymd = (iso: string) => iso.slice(0, 10);
-const hasStarted = (iso: string) => new Date(iso).getTime() <= Date.now();
 /** Default schedule for a new challenge: today → 30 days from now. */
 function defaultDates(): { startDate: string; endDate: string } {
   const now = Date.now();
   return { startDate: ymd(new Date(now).toISOString()), endDate: ymd(new Date(now + 30 * 86_400_000).toISOString()) };
 }
 
+const whole = (min: number, max: number, msg: string) => z.string().refine((v) => /^\d+$/.test(v) && Number(v) >= min && Number(v) <= max, msg);
+
 const schema = z
   .object({
-    title: z.string().trim().min(3, "Give the challenge a title"),
-    subtitle: z.string().trim().max(60, "Keep the tagline under 60 characters"),
-    category: z.string().min(1, "Choose a category"),
-    type: z.enum(["personal-growth", "virtual", "in-person"]),
-    description: z.string(),
+    title: z.string().trim().min(3, "Give the challenge a title").max(80, "Keep it under 80 characters"),
+    subtitle: z.string().trim().max(120, "Keep the tagline under 120 characters"),
+    category: z.string().min(2, "Choose a category"),
+    description: z.string().max(2000, "Keep it under 2,000 characters"),
     startDate: z.string().min(1, "Choose a start date"),
     endDate: z.string().min(1, "Choose an end date"),
     allowLateJoiners: z.boolean(),
-    goalKind: z.enum(["actions", "streak", "posts", "events"]),
-    goalTarget: z.string().refine((v) => /^\d+$/.test(v) && Number(v) > 0, "Enter a target"),
-    anyOrder: z.boolean(),
+    goals: z.array(z.object({ actionId: z.string().min(1, "Pick a point rule"), target: whole(1, 1000, "1 to 1,000") })).min(1, "Add at least one goal"),
     oncePerDay: z.boolean(),
     publicProgress: z.boolean(),
-    points: z.string().refine((v) => /^\d+$/.test(v) && Number(v) > 0, "Enter the points reward"),
+    points: whole(0, 100_000, "0 to 100,000 points"),
     badgeId: z.string(),
     publish: z.enum(["draft", "published"]),
   })
@@ -73,14 +65,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Check({ control, name, label }: { control: Control<Values>; name: "anyOrder" | "oncePerDay" | "publicProgress"; label: string }) {
+function Check({ control, name, label, disabled }: { control: Control<Values>; name: "oncePerDay" | "publicProgress"; label: string; disabled?: boolean }) {
   return (
     <Controller
       control={control}
       name={name}
       render={({ field }) => (
         <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={field.value} onChange={(e) => field.onChange(e.target.checked)} />
+          <Checkbox checked={field.value} disabled={disabled} onChange={(e) => field.onChange(e.target.checked)} />
           {label}
         </label>
       )}
@@ -91,9 +83,14 @@ function Check({ control, name, label }: { control: Control<Values>; name: "anyO
 function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => void }) {
   const push = useToastStore((s) => s.push);
   const save = useSaveChallenge();
-  const { data: badgeData } = useBadges();
+  const { data: badges } = useBadges();
+  const { data: actions } = useAllActions();
   const [cover, setCover] = useState<File | null>(null);
-  const [coverUrl, setCoverUrl] = useState<string | undefined>(challenge?.coverUrl);
+  const [removeCover, setRemoveCover] = useState(false);
+  const ended = challenge?.status === "ended";
+  /** Goals are fixed once someone has joined. */
+  const goalsLocked = Boolean(challenge && challenge.participants > 0);
+  const categories = challenge?.category && !CATEGORIES.includes(challenge.category) ? [...CATEGORIES, challenge.category] : CATEGORIES;
   const {
     register,
     control,
@@ -106,14 +103,11 @@ function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => vo
           title: challenge.title,
           subtitle: challenge.subtitle,
           category: challenge.category,
-          type: challenge.type,
           description: challenge.description,
           startDate: ymd(challenge.startsAt),
           endDate: ymd(challenge.endsAt),
           allowLateJoiners: challenge.allowLateJoiners,
-          goalKind: challenge.goal.kind,
-          goalTarget: String(challenge.goal.target),
-          anyOrder: challenge.anyOrder,
+          goals: challenge.goals.length ? challenge.goals.map((g) => ({ actionId: g.actionId, target: String(g.target) })) : [{ actionId: "", target: "10" }],
           oncePerDay: challenge.oncePerDay,
           publicProgress: challenge.publicProgress,
           points: String(challenge.points),
@@ -124,13 +118,10 @@ function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => vo
           title: "",
           subtitle: "",
           category: "",
-          type: "virtual",
           description: "",
           ...defaultDates(),
           allowLateJoiners: true,
-          goalKind: "actions",
-          goalTarget: "10",
-          anyOrder: true,
+          goals: [{ actionId: "", target: "10" }],
           oncePerDay: true,
           publicProgress: true,
           points: "",
@@ -138,40 +129,39 @@ function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => vo
           publish: "published",
         },
   });
-
-  const [start, end, goalKind] = useWatch({ control, name: ["startDate", "endDate", "goalKind"] });
+  const goals = useFieldArray({ control, name: "goals" });
+  const [start, end] = useWatch({ control, name: ["startDate", "endDate"] });
   const days = start && end ? Math.max(1, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86_400_000)) : 0;
+  const actionOptions = (actions?.items ?? []).map((a) => ({ value: a.id, label: a.active ? a.name : `${a.name} (off)` }));
+  // A goal whose rule isn't in the first 100 still needs a label.
+  for (const g of challenge?.goals ?? []) if (!actionOptions.some((o) => o.value === g.actionId)) actionOptions.push({ value: g.actionId, label: g.actionName ?? "Point rule" });
 
   const submit = handleSubmit((v) => {
-    const startsAt = new Date(`${v.startDate}T00:00`).toISOString();
-    const endsAt = new Date(`${v.endDate}T23:59`).toISOString();
-    const live = v.publish === "published" && hasStarted(startsAt);
     const input: ChallengeInput = {
       title: v.title.trim(),
-      subtitle: v.subtitle.trim() || v.category,
-      description: v.description,
+      subtitle: v.subtitle.trim(),
+      description: v.description.trim(),
       category: v.category,
-      type: v.type,
-      ...(coverUrl ? { coverUrl } : {}),
-      startsAt,
-      endsAt,
+      cover,
+      removeCover: removeCover && !cover,
+      startsAt: new Date(`${v.startDate}T00:00`).toISOString(),
+      endsAt: new Date(`${v.endDate}T23:59`).toISOString(),
       points: Number(v.points),
-      status: v.publish === "draft" ? "draft" : live ? "active" : "published",
       allowLateJoiners: v.allowLateJoiners,
-      goal: { kind: v.goalKind, target: Number(v.goalTarget), days },
-      anyOrder: v.anyOrder,
+      goals: v.goals.map((g) => ({ actionId: g.actionId, target: Number(g.target) })),
       oncePerDay: v.oncePerDay,
       publicProgress: v.publicProgress,
       badgeId: v.badgeId || null,
+      publish: v.publish === "published",
     };
     save.mutate(
       { input, id: challenge?.id },
       {
         onSuccess: () => {
-          push({ tone: "success", title: challenge ? "Challenge updated" : input.status === "draft" ? "Challenge saved as draft" : "Challenge created", description: input.title });
+          push({ tone: "success", title: challenge ? "Challenge updated" : input.publish ? "Challenge published" : "Challenge saved as draft", description: input.title });
           onClose();
         },
-        onError: () => push({ tone: "error", title: "Couldn't save the challenge" }),
+        onError: (e) => push({ tone: "error", title: "Couldn't save the challenge", description: errorMessage(e) }),
       }
     );
   });
@@ -179,50 +169,34 @@ function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => vo
   return (
     <form onSubmit={submit} noValidate className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-line px-6 py-5">
-        <h2 className="text-xl font-medium">{challenge ? "Edit Challenge" : "Create Challenge"}</h2>
+        <h2 className="text-xl font-medium">{ended ? "Ended Challenge" : challenge ? "Edit Challenge" : "Create Challenge"}</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="rounded-md p-1 hover:bg-black/5">
           <X className="size-5" />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6">
+      <fieldset disabled={ended} className="min-h-0 flex-1 overflow-y-auto px-6">
+        {ended && <p className="mt-4 rounded-lg bg-surface-page px-4 py-3 text-sm text-ink-muted">This challenge has ended. Ended challenges can’t be changed.</p>}
         <Section title="Basic Information">
           <FormField label="Challenge Title" required error={errors.title?.message}>
-            {(c) => <input {...native(c)} autoFocus className={softField} {...register("title")} />}
+            {(c) => <input {...native(c)} autoFocus maxLength={80} className={softField} {...register("title")} />}
           </FormField>
           <FormField label="Tagline" error={errors.subtitle?.message}>
-            {(c) => <input {...native(c)} placeholder="e.g. Move, reflect, grow" className={softField} {...register("subtitle")} />}
+            {(c) => <input {...native(c)} maxLength={120} placeholder="e.g. Move, reflect, grow" className={softField} {...register("subtitle")} />}
           </FormField>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Category" error={errors.category?.message}>
-              {(c) => <Select {...c} placeholder="Select" options={CATEGORIES.map((x) => ({ value: x, label: x }))} className="h-12 bg-surface-page" {...register("category")} />}
-            </FormField>
-            <FormField label="Type">
-              {(c) => (
-                <Select
-                  {...c}
-                  options={[
-                    { value: "virtual", label: "Virtual" },
-                    { value: "in-person", label: "In-person" },
-                    { value: "personal-growth", label: "Personal Growth" },
-                  ]}
-                  className="h-12 bg-surface-page"
-                  {...register("type")}
-                />
-              )}
-            </FormField>
-          </div>
-          <div>
-            <p className="mb-2 text-[13px] font-medium">Description</p>
-            <Controller control={control} name="description" render={({ field }) => <RichTextEditor label="Challenge description" value={field.value} onChange={field.onChange} placeholder="Enter Description" />} />
-          </div>
+          <FormField label="Category" error={errors.category?.message}>
+            {(c) => <Select {...c} placeholder="Select" options={categories.map((x) => ({ value: x, label: x }))} className="h-12 bg-surface-page" {...register("category")} />}
+          </FormField>
+          <FormField label="Description" error={errors.description?.message}>
+            {(c) => <textarea {...native(c)} rows={4} maxLength={2000} placeholder="Enter Description" className={`${softField} h-auto py-3`} {...register("description")} />}
+          </FormField>
           <div>
             <p className="mb-2 text-[13px] font-medium">Cover image</p>
             <FileDropzone
               value={cover}
-              existingUrl={challenge?.coverUrl}
+              existingUrl={removeCover ? undefined : challenge?.coverUrl}
               onChange={(f) => {
                 setCover(f);
-                setCoverUrl(f ? URL.createObjectURL(f) : challenge?.coverUrl);
+                if (!f && challenge?.coverUrl) setRemoveCover(true);
               }}
               accept={["image/png", "image/jpeg"]}
               title="Drop your file or browse"
@@ -252,21 +226,36 @@ function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => vo
 
         <Section title="Details">
           <div>
-            <p className="mb-2 text-[13px] font-medium">Challenge Goals</p>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="min-w-[220px] flex-1">
-                <Select aria-label="Goal type" options={GOALS.map((g) => ({ value: g.value, label: g.label }))} className="h-11 bg-surface-page" {...register("goalKind")} />
-              </div>
-              <input aria-label="Goal target" inputMode="numeric" className="h-11 w-16 rounded-lg border border-line bg-surface-page text-center text-sm" {...register("goalTarget")} />
-              <span className="text-sm text-ink-muted">
-                {GOALS.find((g) => g.value === goalKind)?.unit} in {days || "—"} days
-              </span>
-            </div>
-            {errors.goalTarget && <p className="mt-1 text-xs text-danger">{errors.goalTarget.message}</p>}
+            <p className="mb-1 text-[13px] font-medium">Challenge Goals</p>
+            <p className="mb-3 text-xs text-ink-muted">
+              {goalsLocked ? "Members have joined, so the goals can’t change any more." : `Each goal counts a point rule. Members finish when every goal is met within ${days || "—"} days.`}
+            </p>
+            <ul className="space-y-3">
+              {goals.fields.map((g, i) => (
+                <li key={g.id} className="flex flex-wrap items-center gap-3">
+                  <div className="min-w-[220px] flex-1">
+                    <Select aria-label={`Goal ${i + 1} point rule`} placeholder="Pick a point rule" disabled={goalsLocked} options={actionOptions} className="h-11 bg-surface-page" {...register(`goals.${i}.actionId`)} />
+                  </div>
+                  <input aria-label={`Goal ${i + 1} target`} inputMode="numeric" disabled={goalsLocked} className="h-11 w-16 rounded-lg border border-line bg-surface-page text-center text-sm" {...register(`goals.${i}.target`)} />
+                  <span className="text-sm text-ink-muted">times</span>
+                  {goals.fields.length > 1 && !goalsLocked && (
+                    <button type="button" aria-label={`Remove goal ${i + 1}`} onClick={() => goals.remove(i)} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  )}
+                  {(errors.goals?.[i]?.actionId || errors.goals?.[i]?.target) && <p className="w-full text-xs text-danger">{errors.goals?.[i]?.actionId?.message ?? errors.goals?.[i]?.target?.message}</p>}
+                </li>
+              ))}
+            </ul>
+            {errors.goals?.root && <p className="mt-1 text-xs text-danger">{errors.goals.root.message}</p>}
+            {!goalsLocked && goals.fields.length < 10 && (
+              <button type="button" onClick={() => goals.append({ actionId: "", target: "5" })} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-brand-500 hover:underline">
+                <Plus className="size-4" aria-hidden /> Add a goal
+              </button>
+            )}
           </div>
           <div className="space-y-3">
-            <Check control={control} name="anyOrder" label="Allow members to complete in any order" />
-            <Check control={control} name="oncePerDay" label="Limit to one completion per day per action" />
+            <Check control={control} name="oncePerDay" label="Limit to one completion per day per action" disabled={goalsLocked} />
             <Check control={control} name="publicProgress" label="Show progress publicly on dashboard" />
           </div>
         </Section>
@@ -277,39 +266,35 @@ function Body({ challenge, onClose }: { challenge?: Challenge; onClose: () => vo
               {(c) => <input {...native(c)} inputMode="numeric" placeholder="e.g. 50" className={softField} {...register("points")} />}
             </FormField>
             <FormField label="Badge">
+              {(c) => <Select {...c} placeholder="No badge" options={(badges ?? []).filter((b) => b.active || b.id === challenge?.badgeId).map((b) => ({ value: b.id, label: `${b.emoji} ${b.name}` }))} className="h-12 bg-surface-page" {...register("badgeId")} />}
+            </FormField>
+          </div>
+          {(!challenge || challenge.status === "draft") && (
+            <FormField label="Publish Status">
               {(c) => (
                 <Select
                   {...c}
-                  placeholder="No badge"
-                  options={(badgeData?.badges ?? []).map((b) => ({ value: b.id, label: `${b.emoji} ${b.name}` }))}
+                  options={[
+                    { value: "published", label: "Publish (goes live on the start date)" },
+                    { value: "draft", label: "Save as draft" },
+                  ]}
                   className="h-12 bg-surface-page"
-                  {...register("badgeId")}
+                  {...register("publish")}
                 />
               )}
             </FormField>
-          </div>
-          <FormField label="Publish Status">
-            {(c) => (
-              <Select
-                {...c}
-                options={[
-                  { value: "published", label: "Publish (goes live on the start date)" },
-                  { value: "draft", label: "Save as draft" },
-                ]}
-                className="h-12 bg-surface-page"
-                {...register("publish")}
-              />
-            )}
-          </FormField>
+          )}
         </Section>
-      </div>
+      </fieldset>
       <footer className="flex items-center justify-between border-t border-line px-6 py-4">
         <Button variant="outline" onClick={onClose}>
-          Cancel
+          {ended ? "Close" : "Cancel"}
         </Button>
-        <Button type="submit" variant="dark" loading={save.isPending}>
-          {challenge ? "Save changes" : "Create Challenge"}
-        </Button>
+        {!ended && (
+          <Button type="submit" variant="dark" loading={save.isPending}>
+            {challenge ? "Save changes" : "Create Challenge"}
+          </Button>
+        )}
       </footer>
     </form>
   );

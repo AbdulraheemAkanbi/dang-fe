@@ -30,6 +30,8 @@ interface CourseDraftState {
 
   setDetails: (details: CourseDetailsFormValues) => void;
   setDraftCourseId: (id: string) => void;
+  /** After a save: take the server's ids (and saved files) so the next save updates instead of duplicating. */
+  adoptSaved: (course: CourseDetail) => void;
   startEditing: (course: CourseDetail) => void;
   reset: () => void;
 
@@ -72,6 +74,12 @@ export const useCourseDraftStore = create<CourseDraftState>((set) => {
 
     setDetails: (details) => set({ details }),
     setDraftCourseId: (draftCourseId) => set({ draftCourseId }),
+    adoptSaved: (course) =>
+      set((s) => {
+        const index = Math.max(0, s.modules.findIndex((m) => m.id === s.activeModuleId));
+        const modules = course.modules.length ? toModuleDrafts(course.modules) : s.modules;
+        return { draftCourseId: course.id, modules, activeModuleId: modules[index]?.id ?? modules[0]?.id ?? null };
+      }),
     reset: () => set({ ...initial, modules: [] }),
 
     startEditing: (course) => {

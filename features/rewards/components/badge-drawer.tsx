@@ -2,46 +2,61 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { X } from "lucide-react";
-import { useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { useCreateBadge } from "../hooks/use-rewards";
-import type { Badge } from "../types";
-import { native, softField } from "./action-drawer";
+import { useSaveBadge } from "../hooks/use-rewards";
+import type { Badge, BadgeCriterion, BadgeInput, Rarity } from "../types";
+import { native, softField, toggleClass } from "./action-drawer";
 import { BadgeArt, RARITY, TINT } from "./shared";
 
 const EMOJI = ["🍀", "👑", "💫", "✍️", "🔥", "💎", "🌟", "🎯", "🏆", "💜", "🚀", "🌸"];
+const RARITIES: Rarity[] = ["common", "uncommon", "rare", "epic", "legendary"];
+const RARITY_TINT: Record<Rarity, Badge["tint"]> = { common: "green", uncommon: "blue", rare: "violet", epic: "pink", legendary: "amber" };
 
-const schema = z.object({
-  emoji: z.string().trim().min(1, "Pick an emoji").max(8, "Use a single emoji"),
-  name: z.string().trim().min(3, "Name the badge (at least 3 characters)"),
-  description: z.string().trim().min(5, "Add a short description").max(80, "Keep it under 80 characters"),
-  rarity: z.enum(["common", "rare", "legendary"]),
-  tint: z.enum(["green", "pink", "amber", "blue", "violet"]),
-  points: z.string().refine((v) => /^\d+$/.test(v) && Number(v) >= 0, "Enter a whole number"),
-  criteria: z.string(),
-});
+/** How a badge is earned. The number goes in `threshold`; MANUAL is given by hand. */
+export const CRITERIA: Record<BadgeCriterion, { label: string; unit?: string }> = {
+  posts_30_days: { label: "Posts in 30 days", unit: "posts" },
+  replies_30_days: { label: "Replies in 30 days", unit: "replies" },
+  check_ins_7_days: { label: "Check-ins in 7 days", unit: "check-ins" },
+  streak_days: { label: "Streak length", unit: "days in a row" },
+  challenges_completed: { label: "Challenges finished", unit: "challenges" },
+  lifetime_points: { label: "Points earned, all time", unit: "points" },
+  manual: { label: "Given by hand" },
+};
+
+const schema = z
+  .object({
+    emoji: z.string().trim().min(1, "Pick an emoji").max(16, "Use a single emoji"),
+    name: z.string().trim().min(2, "Name the badge (at least 2 characters)").max(40, "Keep it under 40 characters"),
+    description: z.string().trim().max(200, "Keep it under 200 characters"),
+    rarity: z.enum(["common", "uncommon", "rare", "epic", "legendary"]),
+    points: z.string().refine((v) => /^\d+$/.test(v) && Number(v) <= 100_000, "Enter a whole number up to 100,000"),
+    criterion: z.enum(["posts_30_days", "replies_30_days", "check_ins_7_days", "streak_days", "challenges_completed", "lifetime_points", "manual"]),
+    threshold: z.string(),
+    active: z.boolean(),
+  })
+  .refine((v) => v.criterion === "manual" || (/^\d+$/.test(v.threshold) && Number(v.threshold) >= 1 && Number(v.threshold) <= 1_000_000), { path: ["threshold"], message: "Enter how many" });
 type Values = z.infer<typeof schema>;
 
-export function BadgeDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function BadgeDrawer({ open, badge, onClose }: { open: boolean; badge?: Badge; onClose: () => void }) {
   return (
-    <Dialog open={open} onClose={onClose} label="Create new badge" placement="right" className="max-w-[600px]">
-      {open && <Body onClose={onClose} />}
+    <Dialog open={open} onClose={onClose} label={badge ? "Edit badge" : "Create new badge"} placement="right" className="max-w-[600px]">
+      {open && <Body key={badge?.id ?? "new"} badge={badge} onClose={onClose} />}
     </Dialog>
   );
 }
 
-function Body({ onClose }: { onClose: () => void }) {
+function Body({ badge, onClose }: { badge?: Badge; onClose: () => void }) {
   const push = useToastStore((s) => s.push);
-  const create = useCreateBadge();
-  const [serverError, setServerError] = useState<string | null>(null);
+  const save = useSaveBadge();
   const {
     register,
     control,
@@ -50,20 +65,33 @@ function Body({ onClose }: { onClose: () => void }) {
     formState: { errors },
   } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { emoji: "🌟", name: "", description: "", rarity: "common", tint: "violet", points: "100", criteria: "" },
+    defaultValues: badge
+      ? { emoji: badge.emoji, name: badge.name, description: badge.description, rarity: badge.rarity, points: String(badge.points), criterion: badge.criterion, threshold: badge.threshold ? String(badge.threshold) : "", active: badge.active }
+      : { emoji: "🌟", name: "", description: "", rarity: "common", points: "100", criterion: "posts_30_days", threshold: "10", active: true },
   });
-  const [emoji, tint, name, rarity] = useWatch({ control, name: ["emoji", "tint", "name", "rarity"] });
+  const [emoji, name, rarity, criterion] = useWatch({ control, name: ["emoji", "name", "rarity", "criterion"] });
+  const tint = RARITY_TINT[rarity as Rarity];
+  const unit = CRITERIA[criterion as BadgeCriterion].unit;
 
   const submit = handleSubmit((v) => {
-    setServerError(null);
-    create.mutate(
-      { ...v, points: Number(v.points), name: v.name.trim(), description: v.description.trim() },
+    const input: BadgeInput = {
+      emoji: v.emoji.trim(),
+      name: v.name.trim(),
+      description: v.description.trim(),
+      rarity: v.rarity,
+      points: Number(v.points),
+      criterion: v.criterion,
+      threshold: v.criterion === "manual" ? null : Number(v.threshold),
+      active: v.active,
+    };
+    save.mutate(
+      { input, id: badge?.id },
       {
         onSuccess: (b) => {
-          push({ tone: "success", title: "Badge created", description: `${b.emoji} ${b.name}` });
+          push({ tone: "success", title: badge ? "Badge updated" : "Badge created", description: `${b.emoji || input.emoji} ${b.name || input.name}` });
           onClose();
         },
-        onError: (e) => setServerError(e.message),
+        onError: (e) => push({ tone: "error", title: "Couldn't save the badge", description: errorMessage(e) }),
       }
     );
   });
@@ -71,17 +99,17 @@ function Body({ onClose }: { onClose: () => void }) {
   return (
     <form onSubmit={submit} noValidate className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-line px-6 py-5">
-        <h2 className="text-xl font-medium">Create New Badge</h2>
+        <h2 className="text-xl font-medium">{badge ? "Edit Badge" : "Create New Badge"}</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="rounded-md p-1 hover:bg-black/5">
           <X className="size-5" />
         </button>
       </header>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6">
         <div className="flex flex-wrap items-start gap-5">
-          <div className={cn("flex w-44 flex-col items-center rounded-xl p-4 text-center", TINT[tint as Badge["tint"]].card)} aria-label="Badge preview">
-            <BadgeArt badge={{ emoji: emoji || "❔", tint: tint as Badge["tint"] }} />
+          <div className={cn("flex w-44 flex-col items-center rounded-xl p-4 text-center", TINT[tint].card)} aria-label="Badge preview">
+            <BadgeArt badge={{ emoji: emoji || "❔", tint, imageUrl: badge?.imageUrl }} />
             <p className="mt-3 text-sm font-medium">{name || "Badge name"}</p>
-            <span className={cn("mt-1 rounded px-1.5 py-0.5 text-[10px] capitalize", RARITY[rarity as Badge["rarity"]])}>{rarity}</span>
+            <span className={cn("mt-1 rounded px-1.5 py-0.5 text-[10px] capitalize", RARITY[rarity as Rarity])}>{rarity}</span>
           </div>
           <div className="min-w-[220px] flex-1 space-y-3">
             <FormField label="Emoji" error={errors.emoji?.message}>
@@ -94,60 +122,52 @@ function Body({ onClose }: { onClose: () => void }) {
                 </button>
               ))}
             </div>
-            <Controller
-              control={control}
-              name="tint"
-              render={({ field }) => (
-                <div className="flex gap-2" role="radiogroup" aria-label="Card colour">
-                  {(Object.keys(TINT) as Badge["tint"][]).map((t) => (
-                    <button key={t} type="button" role="radio" aria-checked={field.value === t} aria-label={t} onClick={() => field.onChange(t)} className={cn("size-7 rounded-full border-2", TINT[t].blob, field.value === t ? "border-brand-500" : "border-white")} />
-                  ))}
-                </div>
-              )}
-            />
+            <p className="text-xs text-ink-muted">The card colour follows the rarity.</p>
           </div>
         </div>
         <FormField label="Badge Name" required error={errors.name?.message}>
-          {(c) => <input {...native(c)} className={softField} {...register("name")} />}
+          {(c) => <input {...native(c)} maxLength={40} className={softField} {...register("name")} />}
         </FormField>
         <FormField label="Short Description" error={errors.description?.message}>
-          {(c) => <input {...native(c)} placeholder="e.g. Replies to 50+ posts in a month" className={softField} {...register("description")} />}
+          {(c) => <input {...native(c)} maxLength={200} placeholder="e.g. Replies to 50+ posts in a month" className={softField} {...register("description")} />}
         </FormField>
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField label="Rarity">
-            {(c) => (
-              <Select
-                {...c}
-                options={[
-                  { value: "common", label: "Common" },
-                  { value: "rare", label: "Rare" },
-                  { value: "legendary", label: "Legendary" },
-                ]}
-                className="h-12 bg-surface-page"
-                {...register("rarity")}
-              />
-            )}
+            {(c) => <Select {...c} options={RARITIES.map((r) => ({ value: r, label: r[0]!.toUpperCase() + r.slice(1) }))} className="h-12 bg-surface-page" {...register("rarity")} />}
           </FormField>
           <FormField label="Points awarded" error={errors.points?.message}>
             {(c) => <input {...native(c)} inputMode="numeric" className={softField} {...register("points")} />}
           </FormField>
         </div>
-        <div>
-          <p className="mb-2 text-[13px] font-medium">Earning Criteria</p>
-          <Controller control={control} name="criteria" render={({ field }) => <RichTextEditor label="Earning criteria" value={field.value} onChange={field.onChange} placeholder="Explain exactly how a member earns this badge" />} />
+        <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+          <FormField label="Earning Criteria">
+            {(c) => <Select {...c} options={(Object.keys(CRITERIA) as BadgeCriterion[]).map((k) => ({ value: k, label: CRITERIA[k].label }))} className="h-12 bg-surface-page" {...register("criterion")} />}
+          </FormField>
+          {criterion !== "manual" && (
+            <FormField label={unit ? `How many ${unit}` : "How many"} error={errors.threshold?.message}>
+              {(c) => <input {...native(c)} inputMode="numeric" className={`${softField} w-32 text-center`} {...register("threshold")} />}
+            </FormField>
+          )}
         </div>
-        {serverError && (
-          <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-            {serverError}
-          </p>
+        <p className="-mt-2 text-xs text-ink-muted">
+          {criterion === "manual" ? "Nobody earns it automatically. Give it from a member’s rewards page." : "Members earn it automatically the moment they reach this."}
+        </p>
+        {badge && (
+          <label className="flex items-center justify-between gap-4 border-t border-line pt-4">
+            <span>
+              <span className="block text-sm font-medium">Status</span>
+              <span className="block text-xs text-ink-muted">Switched off badges stop being earned. Members keep the ones they have.</span>
+            </span>
+            <Controller control={control} name="active" render={({ field }) => <Switch checked={field.value} onChange={(e) => field.onChange(e.target.checked)} className={toggleClass} />} />
+          </label>
         )}
       </div>
       <footer className="flex items-center justify-between border-t border-line px-6 py-4">
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" variant="dark" loading={create.isPending}>
-          Create Badge
+        <Button type="submit" variant="dark" loading={save.isPending}>
+          {badge ? "Save changes" : "Create Badge"}
         </Button>
       </footer>
     </form>

@@ -2,7 +2,7 @@
 
 import { Award, CalendarDays, CalendarPlus, CircleDollarSign, Flame, Megaphone, Medal, SquarePlus, Trophy, UsersRound, Wifi } from "lucide-react";
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Avatar } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
@@ -14,7 +14,7 @@ import { useRewardsOverview } from "../hooks/use-rewards";
 import type { Challenge, LeaderEntry, RewardsOverview } from "../types";
 import { Podium } from "./podium";
 import { ShareTopMembersButton } from "./share-top-members";
-import { rangeBounds, useRewardsUi } from "./rewards-shell";
+import { useRewardsUi } from "./rewards-shell";
 
 const viewAll = "rounded-md bg-surface-page px-3 py-1.5 text-xs font-medium text-ink hover:bg-line";
 
@@ -92,7 +92,7 @@ function QuickStats({ data }: { data?: RewardsOverview["quickStats"] }) {
                     <p className="text-xs text-ink-muted">{s.label}</p>
                     <p className="font-medium">{formatNumber(s.value)}</p>
                   </div>
-                  <span className="rounded bg-success px-1.5 py-0.5 text-[10px] font-semibold text-white">+{s.change}%</span>
+                  <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold text-white", s.change < 0 ? "bg-danger" : "bg-success")}>{s.change >= 0 ? "+" : ""}{s.change}%</span>
                 </li>
               );
             })}
@@ -143,14 +143,16 @@ function TopChallenges({ data }: { data?: Challenge[] }) {
       <ul className="space-y-4 p-5">
         {!data
           ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24" />)
-          : data.map((c) => (
+          : data.length === 0
+            ? <li className="py-10 text-center text-sm text-ink-subtle">No challenges running yet.</li>
+            : data.map((c) => (
               <li key={c.id} className="flex gap-4 rounded-xl bg-[#fdf3f3] p-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={c.coverUrl ?? "/images/good-bye.png"} alt="" className="size-[68px] shrink-0 rounded-lg object-cover" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
                     <p className="truncate font-medium">{c.title}</p>
-                    <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">● Active</span>
+                    <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium capitalize text-success">● {c.status}</span>
                   </div>
                   <p className="mt-1 flex items-center gap-1 text-xs text-ink-muted">
                     <UsersRound className="size-3" aria-hidden /> {formatNumber(c.participants)} Participants
@@ -191,11 +193,13 @@ function TopMembers({ data }: { data?: RewardsOverview }) {
         <h3 className="text-center text-xl font-medium">Leaderboard</h3>
         {data && (
           <>
-            <p className="mx-auto mt-2 w-fit rounded-full bg-surface-page px-3 py-1 text-xs text-ink-muted">
-              Your Position: {data.you.rank} / {data.you.of}
-            </p>
+            {data.you && (
+              <p className="mx-auto mt-2 w-fit rounded-full bg-surface-page px-3 py-1 text-xs text-ink-muted">
+                Your Position: {data.you.rank} / {data.you.of}
+              </p>
+            )}
             <ul className="mt-4 space-y-2">
-              <MiniRow you entry={{ name: "You", avatarUrl: "/images/signin-image-13.jpg", plan: "leader", rank: data.you.rank, points: data.you.points }} tone="bg-[#ea7b5f]" />
+              {data.you && <MiniRow you entry={{ name: "You", plan: "leader", rank: data.you.rank, points: data.you.points }} tone="bg-[#ea7b5f]" />}
               {data.topMembers.slice(0, 2).map((e, i) => (
                 <MiniRow key={e.memberId} entry={e} tone={i === 0 ? "bg-gradient-to-r from-[#c48a1c] to-[#e2b44c]" : "bg-gradient-to-r from-[#5f7f86] to-[#a8b7bb]"} />
               ))}
@@ -208,9 +212,7 @@ function TopMembers({ data }: { data?: RewardsOverview }) {
 }
 
 export function RewardsOverviewScreen() {
-  const range = useRewardsUi((s) => s.range);
-  const bounds = useMemo(() => rangeBounds(range), [range]);
-  const { data } = useRewardsOverview(bounds);
+  const { data } = useRewardsOverview();
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
