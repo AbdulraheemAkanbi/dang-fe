@@ -2,9 +2,13 @@ import {
   spaceListSchema,
   spaceMemberListSchema,
   spaceMemberSchema,
+  spaceMemberPageSchema,
   spaceSchema,
+  spaceRulesSchema,
+  type ApiSpaceRules,
   type ApiSpace,
   type ApiSpaceMember,
+  type ApiSpaceMemberPage,
   type CreateSpaceInput,
   type UpdateSpaceInput,
   type InviteMemberInput,
@@ -54,10 +58,19 @@ export const spacesService = {
     return http.delete(`/spaces/${encodeURIComponent(id)}/members/me`);
   },
 
-  /** [Member] List the members of a space. Plain array, no paging. */
-  getSpaceMembers(id: string): Promise<ApiSpaceMember[]> {
+  /** [Member] List members, newest first, cursor paged. Returns { items, nextCursor }. */
+  getSpaceMembers(
+    id: string,
+    params: {
+      cursor?: string;
+      limit?: number;
+      role?: "MEMBER" | "MODERATOR";
+      q?: string;
+    } = {},
+  ): Promise<ApiSpaceMemberPage> {
     return http.get(`/spaces/${encodeURIComponent(id)}/members`, {
-      schema: spaceMemberListSchema,
+      query: params,
+      schema: spaceMemberPageSchema,
     });
   },
 
@@ -109,5 +122,12 @@ export const spacesService = {
       `/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}/role`,
       { body: input, schema: spaceMemberSchema },
     );
+  },
+
+  /** [Member] Circle rules: guidelines, published rules, posting rules and the strike ladder. Channels get empty lists and null posting/strikes. */
+  getSpaceRules(id: string): Promise<ApiSpaceRules> {
+    return http.get(`/spaces/${encodeURIComponent(id)}/rules`, {
+      schema: spaceRulesSchema,
+    });
   },
 };
