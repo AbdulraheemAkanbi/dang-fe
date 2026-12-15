@@ -4,6 +4,8 @@ import {
   spaceMemberSchema,
   spaceMemberPageSchema,
   spaceSchema,
+  spaceRulesSchema,
+  type ApiSpaceRules,
   type ApiSpace,
   type ApiSpaceMember,
   type ApiSpaceMemberPage,
@@ -120,5 +122,12 @@ export const spacesService = {
       `/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}/role`,
       { body: input, schema: spaceMemberSchema },
     );
+  },
+
+  /** [Member] Circle rules: guidelines, published rules, posting rules and the strike ladder. Channels get empty lists and null posting/strikes. */
+  getSpaceRules(id: string): Promise<ApiSpaceRules> {
+    return http.get(`/spaces/${encodeURIComponent(id)}/rules`, {
+      schema: spaceRulesSchema,
+    });
   },
 };

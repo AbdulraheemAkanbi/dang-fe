@@ -125,3 +125,39 @@ export const spaceMemberPageSchema = z.object({
   nextCursor: z.string().nullish(),
 });
 export type ApiSpaceMemberPage = z.infer<typeof spaceMemberPageSchema>;
+
+/** One step of the strike ladder in GET /spaces/{id}/rules. */
+export const strikeStepSchema = z.object({
+  strike: z.number(),
+  /** Seen: "WARNING", "MUTE", "REMOVAL". */
+  consequence: z.string(),
+  muteHours: z.number().nullish(),
+  detail: z.string().nullish(),
+});
+
+/** `GET /spaces/{id}/rules` (real response from a circle). Channels return empty lists and null `posting` / `strikes`. */
+export const spaceRulesSchema = z.object({
+  spaceId: z.string(),
+  guidelines: z.array(z.string()),
+  mustAccept: z.boolean(),
+  /** Published rules. Empty in the only response seen so far, so the item shape is unknown. */
+  rules: z.array(z.unknown()),
+  posting: z
+    .object({
+      /** Seen: "ALL_MEMBERS". */
+      whoCanPost: z.string(),
+      slowModeSeconds: z.number(),
+      quietPeriodHours: z.number(),
+      linksAllowed: z.boolean(),
+      mediaAllowed: z.boolean(),
+      voiceNotesAllowed: z.boolean(),
+    })
+    .nullable(),
+  strikes: z
+    .object({
+      resetAfterDays: z.number(),
+      ladder: z.array(strikeStepSchema),
+    })
+    .nullable(),
+});
+export type ApiSpaceRules = z.infer<typeof spaceRulesSchema>;

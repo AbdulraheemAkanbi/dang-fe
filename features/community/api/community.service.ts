@@ -232,31 +232,25 @@ export const communityService = {
     userIds: string[],
     role: MemberRole,
   ): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/members`, {
-        method: "POST",
-        body: { userIds, role },
-      });
-    await delay(500);
-    const space = findSpace(spaceId);
-    const members = memberStore.get(spaceId) ?? [];
-    const now = new Date().toISOString();
-    for (const id of userIds) {
-      const candidate = candidateStore.find((c) => c.id === id);
-      if (!candidate) continue;
-      members.unshift({
-        id: createId(),
-        name: candidate.name,
-        username: candidate.username,
-        role,
-        isActive: true,
-        joinedAt: now,
-        ...(role === "moderator" ? { assignedAt: now } : {}),
-        lastActiveAt: now,
-      });
-    }
-    memberStore.set(spaceId, members);
-    syncCounts(space);
+    // The API invites one person per request, so send one call per selected user.
+    // Invite always adds a plain member; on the Moderators tab we then promote them.
+    const results = await Promise.allSettled(
+      userIds.map(async (userId) => {
+        const membership = await spacesService.inviteMember(spaceId, {
+          userId,
+        });
+        if (role === "moderator" && membership.role !== "MODERATOR")
+          await spacesService.assignRole(spaceId, membership.id, {
+            role: "MODERATOR",
+          });
+      }),
+    );
+    const failed = results.filter((r) => r.status === "rejected").length;
+    if (failed > 0)
+      throw new ApiError(
+        0,
+        `${failed} of ${userIds.length} couldn’t be added.`,
+      );
   },
 
   async removeMember(spaceId: string, memberId: string): Promise<void> {
@@ -278,21 +272,9 @@ export const communityService = {
     memberId: string,
     role: MemberRole,
   ): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/members/${memberId}`, {
-        method: "PATCH",
-        body: { role },
-      });
-    await delay(350);
-    const space = findSpace(spaceId);
-    const member = (memberStore.get(spaceId) ?? []).find(
-      (m) => m.id === memberId,
-    );
-    if (!member) throw new ApiError(404, "Member not found");
-    member.role = role;
-    if (role === "moderator") member.assignedAt = new Date().toISOString();
-    else delete member.assignedAt;
-    syncCounts(space);
+    await spacesService.assignRole(spaceId, memberId, {
+      role: role === "moderator" ? "MODERATOR" : "MEMBER",
+    });
   },
 
   async listPosts(spaceId: string): Promise<SpacePost[]> {
