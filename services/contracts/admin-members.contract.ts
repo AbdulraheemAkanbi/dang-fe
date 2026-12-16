@@ -93,3 +93,60 @@ function engagementPartSchema() {
     })
     .nullish();
 }
+
+/** One row of `GET /admin/members` (real response). */
+export const adminMemberRowSchema = z.object({
+  /** The user's id. Same as `userId` on a space membership. */
+  id: z.string(),
+  memberNumber: z.string().nullish(),
+  displayName: z.string().nullish(),
+  handle: z.string().nullish(),
+  avatarUrl: z.string().nullish(),
+  email: z.string().nullish(),
+  city: z.string().nullish(),
+  /** FREE, BABY, BOSS or LEADER. */
+  tier: z.string().nullish(),
+  innerCircle: z.boolean().nullish(),
+  role: z.string().nullish(),
+  /** active, inactive, suspended or banned. */
+  status: z.string().nullish(),
+  suspendedUntil: z.string().nullish(),
+  joinedAt: z.string().nullish(),
+  lastActiveAt: z.string().nullish(),
+  engagementPercent: z.number().nullish(),
+});
+export type ApiAdminMemberRow = z.infer<typeof adminMemberRowSchema>;
+
+/** `GET /admin/members` returns a page with totals and a count per status. */
+export const adminMemberPageSchema = z.object({
+  items: z.array(adminMemberRowSchema),
+  page: z.number(),
+  pageSize: z.number(),
+  total: z.number(),
+  totalPages: z.number(),
+  statusCounts: z
+    .object({
+      all: z.number(),
+      active: z.number(),
+      inactive: z.number(),
+      suspended: z.number(),
+      banned: z.number(),
+    })
+    .nullish(),
+});
+export type ApiAdminMemberPage = z.infer<typeof adminMemberPageSchema>;
+
+/** Query params for `GET /admin/members` (from Swagger). */
+export interface ListAdminMembersParams {
+  /** 1-based. Default 1. */
+  page?: number;
+  /** Default 20. */
+  pageSize?: number;
+  /** Free-text search. Also matches a member ID. */
+  q?: string;
+  status?: "all" | "active" | "inactive" | "suspended" | "banned";
+  tier?: "FREE" | "BABY" | "BOSS" | "LEADER";
+  joinedFrom?: string;
+  joinedTo?: string;
+  sort?: "joined_desc" | "joined_asc" | "last_active" | "name" | "engagement";
+}

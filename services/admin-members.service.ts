@@ -1,6 +1,9 @@
 import {
   adminMemberDetailSchema,
+  adminMemberPageSchema,
   type ApiAdminMemberDetail,
+  type ApiAdminMemberPage,
+  type ListAdminMembersParams,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
 
@@ -10,6 +13,16 @@ export const adminMembersService = {
   getMember(id: string): Promise<ApiAdminMemberDetail> {
     return http.get(`/admin/members/${encodeURIComponent(id)}`, {
       schema: adminMemberDetailSchema,
+    });
+  },
+
+  /** [Admin] List members with status tabs, filters and counts. Page numbers, not a cursor. */
+  listMembers(
+    params: ListAdminMembersParams = {},
+  ): Promise<ApiAdminMemberPage> {
+    return http.get("/admin/members", {
+      query: { ...params },
+      schema: adminMemberPageSchema,
     });
   },
 };
