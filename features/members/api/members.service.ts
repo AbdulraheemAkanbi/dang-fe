@@ -1,9 +1,8 @@
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { GROWTH, memberStore, PLANS } from "../data/mock";
 import { adminMembersService } from "@/services/admin-members.service";
-import { toMember, toMemberDetail } from "./member-mapper";
+import { toMember, toMemberDetail, toOverviewStats } from "./member-mapper";
 import type {
-  AttentionFilter,
   Member,
   MemberDetail,
   MemberFilters,
@@ -18,7 +17,7 @@ import type {
 
 const delay = (ms = 300): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
-const TREND = { changePercent: 8.4, periodLabel: "vs last month" };
+
 /** Sessions revoked this session (mock detail is rebuilt on every read). */
 const revoked = new Map<string, Set<string>>();
 
@@ -28,13 +27,6 @@ function find(id: string): { member: Member; index: number } {
   if (!member) throw new ApiError(404, "Member not found");
   return { member, index };
 }
-
-const ATTENTION: Record<AttentionFilter, (m: Member) => boolean> = {
-  "failed-payments": (m) => m.flags.failedPayment,
-  "incomplete-profiles": (m) => m.flags.incompleteProfile,
-  flagged: (m) => m.flags.flagged,
-  cancelled: (m) => m.flags.cancelled,
-};
 
 /** Amount billed per month, for revenue roll-ups. */
 export function monthlyValue(plan: PlanId): number {
@@ -51,45 +43,15 @@ const SORT = {
 } as const satisfies Record<MemberSort, string>;
 
 export const membersService = {
-  async overview(range: {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async overview(_range: {
     from: string;
     to: string;
   }): Promise<MembersOverview> {
-    if (!isMockMode)
-      return apiRequest<MembersOverview>("/members/overview", { query: range });
-    await delay();
-    const active = memberStore.filter((m) => m.status === "active");
-    return {
-      totalMembers: { value: memberStore.length, trend: TREND },
-      activeMembers: { value: active.length, trend: TREND },
-      revenue: {
-        value: Math.round(
-          active.reduce((sum, m) => sum + monthlyValue(m.plan), 0),
-        ),
-        trend: TREND,
-      },
-      expiringSoon: {
-        value: memberStore.filter(
-          (m) => m.flags.cancelled || m.flags.failedPayment,
-        ).length,
-        trend: TREND,
-      },
-      growth: GROWTH,
-      distribution: (["free", "boss", "baby", "leader"] as PlanId[]).map(
-        (plan) => ({
-          plan,
-          count: memberStore.filter((m) => m.plan === plan).length,
-        }),
-      ),
-      attention: {
-        failedPayments: memberStore.filter(ATTENTION["failed-payments"]).length,
-        incompleteProfiles: memberStore.filter(ATTENTION["incomplete-profiles"])
-          .length,
-        flagged: memberStore.filter(ATTENTION.flagged).length,
-        cancelled: memberStore.filter(ATTENTION.cancelled).length,
-      },
-      updatedAt: new Date().toISOString(),
-    };
+    // The stats endpoint takes no date range and sends no monthly series,
+    // so the growth chart stays on its mock data.
+    const stats = toOverviewStats(await adminMembersService.getStats());
+    return { ...stats, growth: GROWTH, updatedAt: new Date().toISOString() };
   },
 
   async list(f: MemberFilters): Promise<MemberList> {

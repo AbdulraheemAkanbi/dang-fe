@@ -150,3 +150,43 @@ export interface ListAdminMembersParams {
   joinedTo?: string;
   sort?: "joined_desc" | "joined_asc" | "last_active" | "name" | "engagement";
 }
+
+/** One KPI card in `GET /admin/members/stats`. Compared with the previous period. */
+const statCardSchema = z.object({
+  value: z.number(),
+  previous: z.number().nullish(),
+  change: z.number().nullish(),
+  /** Null when there is no previous period to compare with. */
+  changePercent: z.number().nullish(),
+});
+
+/** `GET /admin/members/stats` (real response). It takes no parameters. */
+export const adminMemberStatsSchema = z.object({
+  cards: z.object({
+    totalMembers: statCardSchema,
+    activeMembers: statCardSchema,
+    membershipRevenue: statCardSchema.extend({
+      currency: z.string().nullish(),
+    }),
+    expiringSoon: statCardSchema,
+  }),
+  total: z.number().nullish(),
+  newThisMonth: z.number().nullish(),
+  newLastMonth: z.number().nullish(),
+  active: z.number().nullish(),
+  inactive: z.number().nullish(),
+  suspended: z.number().nullish(),
+  banned: z.number().nullish(),
+  /** One row per tier: FREE, BABY, BOSS, LEADER. */
+  tiers: z.array(z.object({ tier: z.string(), count: z.number() })),
+  needsAttention: z
+    .object({
+      flagged: z.number().nullish(),
+      onFinalWarning: z.number().nullish(),
+      failedPayments: z.number().nullish(),
+      expiringIn7Days: z.number().nullish(),
+      suspended: z.number().nullish(),
+    })
+    .nullish(),
+});
+export type ApiAdminMemberStats = z.infer<typeof adminMemberStatsSchema>;

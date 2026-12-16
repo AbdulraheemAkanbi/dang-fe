@@ -1,8 +1,15 @@
 import type {
   ApiAdminMemberDetail,
   ApiAdminMemberRow,
+  ApiAdminMemberStats,
 } from "@/services/contracts/admin-members.contract";
-import type { Member, MemberDetail, MemberStatus, PlanId } from "../types";
+import type {
+  Member,
+  MemberDetail,
+  MembersOverview,
+  MemberStatus,
+  PlanId,
+} from "../types";
 
 const PLAN_IDS: readonly PlanId[] = ["free", "baby", "boss", "leader"];
 
@@ -116,5 +123,49 @@ export function toMemberDetail(a: ApiAdminMemberDetail): MemberDetail {
     // `subscriptions` was empty in the only response seen, so its shape is unknown.
     currentPeriod: { start: joinedAt, end: joinedAt },
     startedAt: joinedAt,
+  };
+}
+
+/**
+ * Turns GET /admin/members/stats into the Overview screen's data, minus the growth chart
+ * and the update time (the API sends neither). The API sends no "incomplete profiles" or
+ * "cancelled" counts, so those two show 0. The API doesn't name its comparison period, so
+ * the trend label is "vs last month".
+ */
+export function toOverviewStats(
+  s: ApiAdminMemberStats,
+): Omit<MembersOverview, "growth" | "updatedAt"> {
+  const trend = (c: { changePercent?: number | null }) => ({
+    changePercent: c.changePercent ?? 0,
+    periodLabel: "vs last month",
+  });
+  const inTier = (plan: PlanId) =>
+    s.tiers
+      .filter((t) => toPlan(t.tier) === plan)
+      .reduce((sum, t) => sum + t.count, 0);
+  return {
+    totalMembers: {
+      value: s.cards.totalMembers.value,
+      trend: trend(s.cards.totalMembers),
+    },
+    activeMembers: {
+      value: s.cards.activeMembers.value,
+      trend: trend(s.cards.activeMembers),
+    },
+    revenue: {
+      value: s.cards.membershipRevenue.value,
+      trend: trend(s.cards.membershipRevenue),
+    },
+    expiringSoon: {
+      value: s.cards.expiringSoon.value,
+      trend: trend(s.cards.expiringSoon),
+    },
+    distribution: PLAN_IDS.map((plan) => ({ plan, count: inTier(plan) })),
+    attention: {
+      failedPayments: s.needsAttention?.failedPayments ?? 0,
+      incompleteProfiles: 0,
+      flagged: s.needsAttention?.flagged ?? 0,
+      cancelled: 0,
+    },
   };
 }

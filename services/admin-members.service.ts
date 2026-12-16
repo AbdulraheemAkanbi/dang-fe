@@ -1,8 +1,10 @@
 import {
   adminMemberDetailSchema,
   adminMemberPageSchema,
+  adminMemberStatsSchema,
   type ApiAdminMemberDetail,
   type ApiAdminMemberPage,
+  type ApiAdminMemberStats,
   type ListAdminMembersParams,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
@@ -23,6 +25,13 @@ export const adminMembersService = {
     return http.get("/admin/members", {
       query: { ...params },
       schema: adminMemberPageSchema,
+    });
+  },
+
+  /** [Admin] Member totals, tier split and "needs attention" counts. Takes no parameters. */
+  getStats(): Promise<ApiAdminMemberStats> {
+    return http.get("/admin/members/stats", {
+      schema: adminMemberStatsSchema,
     });
   },
 };
