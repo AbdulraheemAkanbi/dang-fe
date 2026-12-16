@@ -117,8 +117,12 @@ export const spaceMemberSchema = z.object({
 });
 export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
 
-/** Plain array of memberships, used by `GET /spaces/{id}/applications`. The members list returns a page (`spaceMemberPageSchema`). */
-export const spaceMemberListSchema = z.array(spaceMemberSchema);
+/**
+ * `GET /spaces/{id}/applications`: one page of memberships. Swagger lists `page`/`pageSize` for it
+ * since Dec 2026; `pageOf` reads both that page and the older plain array. The members list has its
+ * own cursor page (`spaceMemberPageSchema`).
+ */
+export const spaceMemberListSchema = pageOf(spaceMemberSchema);
 
 /** One row of GET /spaces/{id}/members (real response). No spaceId or status here. */
 export const spaceMemberItemSchema = z.object({
