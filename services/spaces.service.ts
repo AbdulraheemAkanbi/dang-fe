@@ -2,9 +2,13 @@ import {
   spaceListSchema,
   spaceMemberListSchema,
   spaceMemberSchema,
+  spaceMemberPageSchema,
   spaceSchema,
+  spaceRulesSchema,
+  type ApiSpaceRules,
   type ApiSpace,
   type ApiSpaceMember,
+  type ApiSpaceMemberPage,
   type CreateSpaceInput,
   type UpdateSpaceInput,
   type InviteMemberInput,
@@ -63,17 +67,20 @@ export const spacesService = {
     return http.delete(`/spaces/${encodeURIComponent(id)}/members/me`);
   },
 
-  /** [Member] Every member of a space, following `nextCursor` 100 at a time. */
-  async getSpaceMembers(id: string): Promise<ApiSpaceMember[]> {
-    const all: ApiSpaceMember[] = [];
-    let cursor: string | undefined;
-    for (let i = 0; i < MAX_PAGES; i++) {
-      const res = await http.get(`/spaces/${encodeURIComponent(id)}/members`, { query: { limit: 100, cursor }, schema: spaceMemberListSchema });
-      all.push(...res.items);
-      cursor = res.nextCursor;
-      if (!cursor || res.items.length === 0) break;
-    }
-    return all;
+  /** [Member] List members, newest first, cursor paged. Returns { items, nextCursor }. */
+  getSpaceMembers(
+    id: string,
+    params: {
+      cursor?: string;
+      limit?: number;
+      role?: "MEMBER" | "MODERATOR";
+      q?: string;
+    } = {},
+  ): Promise<ApiSpaceMemberPage> {
+    return http.get(`/spaces/${encodeURIComponent(id)}/members`, {
+      query: params,
+      schema: spaceMemberPageSchema,
+    });
   },
 
   /** [Member/Admin] Invite someone into a space. They are approved straight away. */
@@ -128,5 +135,12 @@ export const spacesService = {
       `/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(memberId)}/role`,
       { body: input, schema: spaceMemberSchema },
     );
+  },
+
+  /** [Member] Circle rules: guidelines, published rules, posting rules and the strike ladder. Channels get empty lists and null posting/strikes. */
+  getSpaceRules(id: string): Promise<ApiSpaceRules> {
+    return http.get(`/spaces/${encodeURIComponent(id)}/rules`, {
+      schema: spaceRulesSchema,
+    });
   },
 };

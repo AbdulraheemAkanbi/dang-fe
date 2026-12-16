@@ -22,9 +22,9 @@ export function toSpace(s: ApiSpace): Space {
     guidelines: Array.isArray(s.guidelines)
       ? s.guidelines
       : (s.guidelines ?? "").split(/\n+/).filter(Boolean),
-    memberCount: 0,
-    moderatorCount: 0,
-    postCount: 0,
+    memberCount: s.memberCount ?? 0,
+    moderatorCount: s.moderatorCount ?? 0,
+    postCount: s.postsThisWeek ?? 0,
     createdAt,
     updatedAt: s.updatedAt ?? createdAt,
     lastActivityAt: s.updatedAt ?? createdAt,

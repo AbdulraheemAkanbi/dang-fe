@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { communityService } from "../api/community.service";
+import { communityService, pageMembers } from "../api/community.service";
 import type { MemberFilters } from "../schemas/member-filters.schema";
 import type { SpaceFilters } from "../schemas/space-filters.schema";
 import type {
@@ -21,8 +21,8 @@ export const communityKeys = {
   spaces: (filters: SpaceFilters) =>
     [...communityKeys.all, "spaces", filters] as const,
   space: (id: string) => [...communityKeys.all, "space", id] as const,
-  members: (id: string, filters: MemberFilters) =>
-    [...communityKeys.all, "space", id, "members", filters] as const,
+  members: (id: string, role: MemberRole, search: string) =>
+    [...communityKeys.all, "space", id, "members", role, search] as const,
   candidates: (id: string, search: string) =>
     [...communityKeys.all, "space", id, "candidates", search] as const,
   posts: (id: string) => [...communityKeys.all, "space", id, "posts"] as const,
@@ -56,8 +56,12 @@ export function useSpace(id: string) {
 
 export function useSpaceMembers(id: string, filters: MemberFilters) {
   return useQuery({
-    queryKey: communityKeys.members(id, filters),
-    queryFn: () => communityService.listMembers(id, filters),
+    queryKey: communityKeys.members(id, filters.role, filters.search),
+    queryFn: () =>
+      communityService.listAllMembers(id, filters.role, filters.search),
+    // Page and page size are applied here, so they never refetch.
+    // Status is ignored: the API has no status field.
+    select: (all) => pageMembers(all, { ...filters, status: "all" }),
     placeholderData: keepPreviousData,
   });
 }
@@ -65,7 +69,7 @@ export function useSpaceMembers(id: string, filters: MemberFilters) {
 export function useMemberCandidates(
   id: string,
   search: string,
-  enabled: boolean
+  enabled: boolean,
 ) {
   return useQuery({
     queryKey: communityKeys.candidates(id, search),
@@ -97,7 +101,7 @@ export function useSpaceSidebar(id: string) {
 }
 
 function useCommunityMutation<TVars, TResult>(
-  mutationFn: (vars: TVars) => Promise<TResult>
+  mutationFn: (vars: TVars) => Promise<TResult>,
 ) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -109,12 +113,12 @@ function useCommunityMutation<TVars, TResult>(
 
 export const useCreateSpace = () =>
   useCommunityMutation((input: SpaceInput) =>
-    communityService.createSpace(input)
+    communityService.createSpace(input),
   );
 
 export const useUpdateSpace = (id: string) =>
   useCommunityMutation((update: SpaceUpdate) =>
-    communityService.updateSpace(id, update)
+    communityService.updateSpace(id, update),
   );
 
 export function useDeleteSpace(id: string) {
@@ -136,35 +140,45 @@ export function useDeleteSpace(id: string) {
 
 export const useAddMembers = (id: string) =>
   useCommunityMutation((vars: { userIds: string[]; role: MemberRole }) =>
-    communityService.addMembers(id, vars.userIds, vars.role)
+    communityService.addMembers(id, vars.userIds, vars.role),
   );
 
 export const useRemoveMember = (id: string) =>
   useCommunityMutation((memberId: string) =>
-    communityService.removeMember(id, memberId)
+    communityService.removeMember(id, memberId),
   );
 
 export const useSetMemberRole = (id: string) =>
   useCommunityMutation((vars: { memberId: string; role: MemberRole }) =>
-    communityService.setMemberRole(id, vars.memberId, vars.role)
+    communityService.setMemberRole(id, vars.memberId, vars.role),
   );
 
 export const useCreatePost = (id: string) =>
-  useCommunityMutation((input: NewPostInput) => communityService.createPost(id, input));
+  useCommunityMutation((input: NewPostInput) =>
+    communityService.createPost(id, input),
+  );
 
 export const useComposerSuggestions = (id: string) =>
-  useQuery({ queryKey: [...communityKeys.all, "composer", id], queryFn: () => communityService.composerSuggestions(id), staleTime: 60_000 });
+  useQuery({
+    queryKey: [...communityKeys.all, "composer", id],
+    queryFn: () => communityService.composerSuggestions(id),
+    staleTime: 60_000,
+  });
 
 export const usePinPost = (id: string) =>
   useCommunityMutation((vars: { postId: string; isPinned: boolean }) =>
-    communityService.setPostPinned(id, vars.postId, vars.isPinned)
+    communityService.setPostPinned(id, vars.postId, vars.isPinned),
   );
 
 export const useTogglePostLike = (id: string) =>
-  useCommunityMutation((postId: string) => communityService.togglePostLike(id, postId));
+  useCommunityMutation((postId: string) =>
+    communityService.togglePostLike(id, postId),
+  );
 
 export const useTogglePendingLike = (id: string) =>
-  useCommunityMutation((postId: string) => communityService.togglePendingLike(id, postId));
+  useCommunityMutation((postId: string) =>
+    communityService.togglePendingLike(id, postId),
+  );
 
 export const useModeratePost = (id: string) =>
   useCommunityMutation(
@@ -173,6 +187,6 @@ export const useModeratePost = (id: string) =>
         id,
         vars.postId,
         vars.decision,
-        vars.reason
-      )
+        vars.reason,
+      ),
   );

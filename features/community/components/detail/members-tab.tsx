@@ -1,4 +1,3 @@
-
 "use client";
 
 import { MoreVertical, ShieldCheck, ShieldOff, UserMinus } from "lucide-react";
@@ -10,18 +9,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
-import { FilterChips } from "@/components/ui/filter-chips";
+
 import { SearchInput } from "@/components/ui/search-input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useRowSelection } from "../../../learning-hub/hooks/use-row-selection";
 import { useUrlFilters } from "../../../learning-hub/hooks/use-url-filters";
-import {
-  formatDayMonthYear,
-  formatMonthYear,
-  formatRelativeLong,
-} from "@/lib/format";
+import { formatDayMonthYear, formatMonthYear } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
 import {
   useRemoveMember,
@@ -30,7 +25,7 @@ import {
 } from "../../hooks/use-community";
 import { memberFiltersSchema } from "../../schemas/member-filters.schema";
 import type { MemberRole, SpaceMember } from "../../type";
-import { SpaceStatusBadge } from "../list/space-status-badge";
+
 import { AddMembersDrawer } from "./add-members-drawer";
 import z from "zod";
 import { MembersEmptyState } from "./members-empty-state";
@@ -47,7 +42,7 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
   };
   const { data, isLoading, isError, refetch } = useSpaceMembers(
     spaceId,
-    filters
+    filters,
   );
   const setRole = useSetMemberRole(spaceId);
   const remove = useRemoveMember(spaceId);
@@ -80,7 +75,7 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
           }),
         onError: () =>
           toast({ tone: "error", title: "Couldn’t update the role" }),
-      }
+      },
     );
 
   const columns: readonly DataTableColumn<SpaceMember>[] = [
@@ -130,16 +125,7 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
           header: "Joined",
           cell: (m) => formatMonthYear(m.joinedAt),
         },
-    {
-      id: "active",
-      header: "Last Active",
-      cell: (m) => formatRelativeLong(m.lastActiveAt),
-    },
-    {
-      id: "status",
-      header: "Status",
-      cell: (m) => <SpaceStatusBadge isActive={m.isActive} />,
-    },
+
     {
       id: "actions",
       header: <span className="sr-only">Actions</span>,
@@ -176,8 +162,6 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
     },
   ];
 
-  const counts = data?.counts;
-
   return (
     <>
       <Card className="space-y-5 p-4">
@@ -196,16 +180,7 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <FilterChips
-            ariaLabel="Filter by status"
-            value={filters.status}
-            onChange={(status) => update({ status })}
-            options={[
-              { value: "all", label: "All", count: counts?.all },
-              { value: "active", label: "Active", count: counts?.active },
-              { value: "inactive", label: "Inactive", count: counts?.inactive },
-            ]}
-          />
+
           <Button
             variant="outline-brand"
             className="ml-auto"
@@ -233,7 +208,11 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
             getRowId={(m) => m.id}
             isLoading={isLoading}
             skeletonRows={Math.min(filters.pageSize, 8)}
-            emptyState={<MembersEmptyState kind={isModeratorView ? "moderators" : "members"} />}
+            emptyState={
+              <MembersEmptyState
+                kind={isModeratorView ? "moderators" : "members"}
+              />
+            }
           />
         )}
 

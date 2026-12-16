@@ -55,6 +55,12 @@ export const spaceSchema = z.object({
   createdById: z.string().nullish(),
   createdAt: z.string().nullish(),
   updatedAt: z.string().nullish(),
+  memberCount: z.number().nullish(),
+  moderatorCount: z.number().nullish(),
+  postsThisWeek: z.number().nullish(),
+  unreadCount: z.number().nullish(),
+  isMember: z.boolean().nullish(),
+  myRole: z.string().nullish(),
 });
 export type ApiSpace = z.infer<typeof spaceSchema>;
 
@@ -84,7 +90,7 @@ export const pageOf = <T extends z.ZodType>(item: T) =>
 /** `GET /spaces`: one page. */
 export const spaceListSchema = pageOf(spaceSchema);
 
-/** A space membership. From POST /spaces/{id}/join and GET /spaces/{id}/members (real responses). */
+/** A space membership, as returned by join, invite, apply, applications and role endpoints. The members list uses `spaceMemberItemSchema` instead. */
 export const spaceMemberSchema = z.object({
   id: z.string(),
   spaceId: z.string(),
@@ -111,5 +117,70 @@ export const spaceMemberSchema = z.object({
 });
 export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
 
-/** `GET /spaces/{id}/members` (cursor) and `/applications` (pages): one page. */
-export const spaceMemberListSchema = pageOf(spaceMemberSchema);
+/** Plain array of memberships, used by `GET /spaces/{id}/applications`. The members list returns a page (`spaceMemberPageSchema`). */
+export const spaceMemberListSchema = z.array(spaceMemberSchema);
+
+/** One row of GET /spaces/{id}/members (real response). No spaceId or status here. */
+export const spaceMemberItemSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  /** MEMBER or MODERATOR. */
+  role: z.string(),
+  joinedAt: z.string().nullish(),
+  user: z
+    .object({
+      id: z.string(),
+      profile: z
+        .object({
+          displayName: z.string().nullish(),
+          handle: z.string().nullish(),
+          avatarUrl: z.string().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+export type ApiSpaceMemberItem = z.infer<typeof spaceMemberItemSchema>;
+
+/** `GET /spaces/{id}/members` returns { items, nextCursor }. */
+export const spaceMemberPageSchema = z.object({
+  items: z.array(spaceMemberItemSchema),
+  nextCursor: z.string().nullish(),
+});
+export type ApiSpaceMemberPage = z.infer<typeof spaceMemberPageSchema>;
+
+/** One step of the strike ladder in GET /spaces/{id}/rules. */
+export const strikeStepSchema = z.object({
+  strike: z.number(),
+  /** Seen: "WARNING", "MUTE", "REMOVAL". */
+  consequence: z.string(),
+  muteHours: z.number().nullish(),
+  detail: z.string().nullish(),
+});
+
+/** `GET /spaces/{id}/rules` (real response from a circle). Channels return empty lists and null `posting` / `strikes`. */
+export const spaceRulesSchema = z.object({
+  spaceId: z.string(),
+  guidelines: z.array(z.string()),
+  mustAccept: z.boolean(),
+  /** Published rules. Empty in the only response seen so far, so the item shape is unknown. */
+  rules: z.array(z.unknown()),
+  posting: z
+    .object({
+      /** Seen: "ALL_MEMBERS". */
+      whoCanPost: z.string(),
+      slowModeSeconds: z.number(),
+      quietPeriodHours: z.number(),
+      linksAllowed: z.boolean(),
+      mediaAllowed: z.boolean(),
+      voiceNotesAllowed: z.boolean(),
+    })
+    .nullable(),
+  strikes: z
+    .object({
+      resetAfterDays: z.number(),
+      ladder: z.array(strikeStepSchema),
+    })
+    .nullable(),
+});
+export type ApiSpaceRules = z.infer<typeof spaceRulesSchema>;
