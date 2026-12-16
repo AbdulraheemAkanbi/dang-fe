@@ -1,19 +1,23 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { directoryService } from "../api/directory.service";
-import type { Business, BusinessFilters, Service, ServiceFilters, VerificationFilters } from "../types";
+import { directoryService } from "@/services/directory.service";
+import type { BusinessFilters, MessageChannel, ServiceFilters, VerificationFilters } from "../types";
 
 export const directoryKeys = {
   all: ["directory"] as const,
   stats: () => [...directoryKeys.all, "stats"] as const,
+  filters: () => [...directoryKeys.all, "filters"] as const,
+  reasons: () => [...directoryKeys.all, "reasons"] as const,
   businesses: (f: BusinessFilters) => [...directoryKeys.all, "businesses", f] as const,
   verification: (f: VerificationFilters) => [...directoryKeys.all, "verification", f] as const,
-  business: (id: string) => [...directoryKeys.all, "business", id] as const,
+  business: (id: string, request: boolean) => [...directoryKeys.all, request ? "request" : "business", id] as const,
   services: (f: ServiceFilters) => [...directoryKeys.all, "services", f] as const,
   official: () => [...directoryKeys.all, "official"] as const,
-  using: (id: string) => [...directoryKeys.all, "using", id] as const,
+  using: (name: string) => [...directoryKeys.all, "using", name] as const,
 };
 
-export const useDirectoryStats = () => useQuery({ queryKey: directoryKeys.stats(), queryFn: () => directoryService.getStats() });
+export const useDirectoryStats = () => useQuery({ queryKey: directoryKeys.stats(), queryFn: () => directoryService.stats() });
+export const useDirectoryFilters = () => useQuery({ queryKey: directoryKeys.filters(), queryFn: () => directoryService.filters(), staleTime: 5 * 60_000 });
+export const useDirectoryReasons = () => useQuery({ queryKey: directoryKeys.reasons(), queryFn: () => directoryService.reasons(), staleTime: 30 * 60_000 });
 
 export const useBusinesses = (f: BusinessFilters) =>
   useQuery({ queryKey: directoryKeys.businesses(f), queryFn: () => directoryService.listBusinesses(f), placeholderData: keepPreviousData });
@@ -21,7 +25,9 @@ export const useBusinesses = (f: BusinessFilters) =>
 export const useVerificationQueue = (f: VerificationFilters) =>
   useQuery({ queryKey: directoryKeys.verification(f), queryFn: () => directoryService.listVerification(f), placeholderData: keepPreviousData });
 
-export const useBusiness = (id: string) => useQuery({ queryKey: directoryKeys.business(id), queryFn: () => directoryService.getBusiness(id) });
+/** `request` = the id is a verification request (opened from the Verification tab). */
+export const useBusiness = (id: string, request = false) =>
+  useQuery({ queryKey: directoryKeys.business(id, request), queryFn: () => (request ? directoryService.getRequest(id) : directoryService.getBusiness(id)) });
 
 export const useServices = (f: ServiceFilters) =>
   useQuery({ queryKey: directoryKeys.services(f), queryFn: () => directoryService.listServices(f), placeholderData: keepPreviousData });
@@ -29,8 +35,8 @@ export const useServices = (f: ServiceFilters) =>
 export const useOfficialServices = (enabled = true) =>
   useQuery({ queryKey: directoryKeys.official(), queryFn: () => directoryService.officialServices(), enabled });
 
-export const useBusinessesUsing = (id: string | null) =>
-  useQuery({ queryKey: directoryKeys.using(id ?? ""), queryFn: () => directoryService.businessesUsing(id ?? ""), enabled: id !== null });
+export const useBusinessesUsing = (name: string | null) =>
+  useQuery({ queryKey: directoryKeys.using(name ?? ""), queryFn: () => directoryService.businessesUsing(name ?? ""), enabled: name !== null });
 
 function useDirectoryMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
   const qc = useQueryClient();
@@ -44,22 +50,23 @@ function useDirectoryMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResu
   });
 }
 
-export const useVerifyBusiness = () => useDirectoryMutation((id: string) => directoryService.verify(id));
+export const useVerifyBusiness = () => useDirectoryMutation((requestId: string) => directoryService.verify(requestId));
 export const useAskForChanges = () =>
-  useDirectoryMutation((v: { id: string; reason: string; note: string }) => directoryService.askForChanges(v.id, v.reason, v.note));
-export const useUndoChanges = () =>
-  useDirectoryMutation((v: { id: string; previous: NonNullable<Business["verification"]> }) => directoryService.undoChanges(v.id, v.previous));
+  useDirectoryMutation((v: { requestId: string; reason: string; note: string }) => directoryService.askForChanges(v.requestId, v.reason, v.note));
 export const useRejectBusiness = () =>
-  useDirectoryMutation((v: { id: string; reason: string; note: string }) => directoryService.reject(v.id, v.reason, v.note));
+  useDirectoryMutation((v: { requestId: string; reason: string; note: string }) => directoryService.reject(v.requestId, v.reason, v.note));
 export const useRemoveTick = () => useDirectoryMutation((v: { id: string; note: string }) => directoryService.removeTick(v.id, v.note));
 export const useArchiveBusiness = () => useDirectoryMutation((id: string) => directoryService.archive(id));
 export const useRestoreBusiness = () => useDirectoryMutation((id: string) => directoryService.restore(id));
 export const useDeleteBusiness = () => useDirectoryMutation((id: string) => directoryService.remove(id));
-export const useMessageOwner = () => useDirectoryMutation((v: { id: string; message: string }) => directoryService.messageOwner(v.id, v.message));
+export const useMessageOwner = () =>
+  useDirectoryMutation((v: { id: string; channel: MessageChannel; subject: string; body: string }) => directoryService.messageOwner(v.id, v));
 
 export const useAddService = () => useDirectoryMutation((v: { name: string; category: string }) => directoryService.addService(v.name, v.category));
-export const useUpdateService = () =>
-  useDirectoryMutation((v: { id: string; name?: string; category?: string; status?: Service["status"] }) => directoryService.updateService(v.id, v));
+export const useUpdateService = () => useDirectoryMutation((v: { id: string; name?: string; category?: string }) => directoryService.updateService(v.id, v));
+export const useMakeOfficial = () => useDirectoryMutation((v: { id: string; name?: string; category?: string }) => directoryService.makeOfficial(v.id, v));
+export const useRetireService = () => useDirectoryMutation((id: string) => directoryService.retire(id));
+export const useUnretireService = () => useDirectoryMutation((id: string) => directoryService.unretire(id));
 export const useMergeServices = () =>
-  useDirectoryMutation((v: { ids: string[]; keepId: string; name: string }) => directoryService.merge(v.ids, v.keepId, v.name));
+  useDirectoryMutation((v: { ids: string[]; keepId: string; name?: string }) => directoryService.merge(v.ids, v.keepId, v.name));
 export const useDeleteService = () => useDirectoryMutation((id: string) => directoryService.deleteService(id));

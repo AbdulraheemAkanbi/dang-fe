@@ -4,6 +4,7 @@ import { Check, Tag } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
+import { useDirectoryFilters } from "../hooks/use-directory";
 import type { Business, BusinessStatus, Service, VerificationState } from "../types";
 
 const TZ = "Africa/Lagos";
@@ -21,7 +22,17 @@ export function daysAgoLabel(iso: string, now: number) {
 
 export const firstName = (name: string) => name.split(" ")[0] ?? name;
 
-export function BusinessTile({ business, className }: { business: Pick<Business, "name" | "color">; className?: string }) {
+/** Days since the owner submitted (pending) or since we sent it back (needs changes). */
+export const waitingDays = (b: Business, now: number) => {
+  const v = b.verification;
+  if (!v) return 0;
+  return Math.max(0, Math.floor((now - new Date(v.closedAt ?? v.submittedAt).getTime()) / 86_400_000));
+};
+
+export function BusinessTile({ business, className }: { business: Pick<Business, "name" | "color" | "logoUrl">; className?: string }) {
+  if (business.logoUrl)
+    // eslint-disable-next-line @next/next/no-img-element -- remote logo from the API's storage
+    return <img src={business.logoUrl} alt="" className={cn("size-10 shrink-0 rounded-lg bg-surface-page object-cover", className)} />;
   return (
     <span
       aria-hidden
@@ -106,10 +117,27 @@ export function ServiceTile({ status }: { status: Service["status"] }) {
 
 export function ServiceStatusBadge({ status }: { status: Service["status"] }) {
   return (
-    <Badge tone={status === "official" ? "success" : "warning"} className="px-2.5 py-1 text-[13px]">
+    <Badge tone={status === "official" ? "success" : status === "retired" ? "neutral" : "warning"} className="px-2.5 py-1 text-[13px]">
       {status === "official" ? "Official" : status === "suggested" ? "Suggested" : "Retired"}
     </Badge>
   );
+}
+
+/** Picker options from `GET /admin/directory/filters` (industries, cities by country, service categories). */
+export function useFilterOptions() {
+  const { data } = useDirectoryFilters();
+  const industries = [
+    { value: "", label: "Every industry" },
+    ...(data?.industries ?? []).map((i, n) => ({ value: i.value, label: i.value, count: i.count, divider: n === 0 })),
+  ];
+  const cities = [
+    { value: "", label: "Everywhere" },
+    ...(data?.countries ?? []).flatMap((g) =>
+      g.cities.map((c, i) => ({ value: c.value, label: c.value, count: c.count, divider: i === 0, heading: i === 0 && g.country ? g.country : undefined }))
+    ),
+  ];
+  const categories = (data?.categories ?? []).map((c) => c.value);
+  return { industries, cities, categories, categoryCounts: data?.categories ?? [] };
 }
 
 export { DecisionDialog, FieldLabel } from "@/components/ui/decision-dialog";

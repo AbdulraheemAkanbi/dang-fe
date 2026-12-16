@@ -15,25 +15,20 @@ import { StatCard } from "@/components/ui/stat-card";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatNumber } from "@/lib/format";
-import { CITY_GROUPS, INDUSTRIES } from "../data/mock";
 import { useBusinesses, useDirectoryStats } from "../hooks/use-directory";
 import type { Business, BusinessFilters, BusinessScope } from "../types";
 import { useBusinessActions } from "./business-dialogs";
-import { BusinessCell, BusinessStatusBadge, dateShort } from "./shared";
+import { BusinessCell, BusinessStatusBadge, dateShort, useFilterOptions } from "./shared";
 
 const icon = (Icon: typeof Eye) => <Icon className="size-4" aria-hidden />;
 
-export function industryOptions(counts: Record<string, number> | undefined, all = "Every industry") {
-  return [
-    { value: "", label: all, count: counts?.[""] },
-    ...INDUSTRIES.filter((i) => counts?.[i]).map((i, n) => ({ value: i, label: i, count: counts?.[i], divider: n === 0 })),
-  ];
-}
+const trend = (n: number | undefined) => (n === undefined ? {} : { trend: { changePercent: n, periodLabel: "vs last month" }, trendText: `${n >= 0 ? "+" : ""}${n}` });
 
 export function BusinessesScreen() {
   const router = useRouter();
   const actions = useBusinessActions();
   const stats = useDirectoryStats();
+  const pickers = useFilterOptions();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<BusinessFilters, "search">>({ scope: "all", industry: "", city: "", page: 1, pageSize: 10 });
@@ -68,9 +63,11 @@ export function BusinessesScreen() {
     return [
       openItem,
       { id: "message", label: "Message the owner", icon: icon(MessageCircle), onSelect: () => actions.start("message", b) },
-      b.status === "verified"
-        ? { id: "untick", label: "Remove the tick", divider: true, icon: icon(Award), onSelect: () => actions.start("untick", b) }
-        : { id: "verify", label: b.verification?.state === "pending" ? "Check and verify" : "Verify", divider: true, icon: icon(Award), onSelect: () => (b.verification ? router.push(`/directory/${b.id}?from=verification`) : actions.start("verify", b)) },
+      ...(b.status === "verified"
+        ? [{ id: "untick", label: "Remove the tick", divider: true, icon: icon(Award), onSelect: () => actions.start("untick", b) }]
+        : b.verification && b.verification.state !== "rejected" && b.verification.id
+          ? [{ id: "verify", label: "Check and verify", divider: true, icon: icon(Award), onSelect: () => router.push(`/directory/${b.verification!.id}?from=verification`) }]
+          : []),
       { id: "archive", label: "Archive", icon: icon(Archive), onSelect: () => actions.start("archive", b) },
       del,
     ];
@@ -144,20 +141,14 @@ export function BusinessesScreen() {
   ];
 
   const s = stats.data;
-  const cityOptions = [
-    { value: "", label: "Everywhere", count: data?.cityCounts[""] },
-    ...CITY_GROUPS.flatMap((g) =>
-      g.cities.map((c, i) => ({ value: c, label: c, count: data?.cityCounts[c] ?? 0, divider: i === 0, heading: i === 0 ? g.group : undefined }))
-    ),
-  ];
 
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Businesses" loading={stats.isPending} value={String(s?.businesses ?? "")} icon={Building2} tone="brand" trend={{ changePercent: s?.businessesChange ?? 0, periodLabel: "vs last month" }} trendText={`+${s?.businessesChange ?? 0}`} />
-        <StatCard label="Verified" loading={stats.isPending} value={String(s?.verified ?? "")} icon={Award} tone="success" trend={{ changePercent: s?.verifiedChange ?? 0, periodLabel: "vs last month" }} trendText={`+${s?.verifiedChange ?? 0}`} />
-        <StatCard label="Waiting on you" loading={stats.isPending} value={String(s?.waiting ?? "")} icon={Clock} tone="pink" trend={{ changePercent: s?.waitingChange ?? 0, periodLabel: "vs last month" }} trendText={`+${s?.waitingChange ?? 0}`} />
-        <StatCard label="Profile views this month" loading={stats.isPending} value={formatNumber(s?.views ?? 0)} icon={Eye} tone="warning" trend={{ changePercent: s?.viewsChange ?? 0, periodLabel: "vs last month" }} />
+        <StatCard label="Businesses" loading={stats.isPending} value={String(s?.businesses ?? "")} icon={Building2} tone="brand" {...trend(s?.businessesChange)} />
+        <StatCard label="Verified" loading={stats.isPending} value={String(s?.verified ?? "")} icon={Award} tone="success" {...trend(s?.verifiedChange)} />
+        <StatCard label="Waiting on you" loading={stats.isPending} value={String(s?.waiting ?? "")} icon={Clock} tone="pink" {...trend(s?.waitingChange)} />
+        <StatCard label="Profile views this month" loading={stats.isPending} value={formatNumber(s?.views ?? 0)} icon={Eye} tone="warning" {...(s?.viewsChange === undefined ? {} : { trend: { changePercent: s.viewsChange, periodLabel: "vs last month" } })} />
       </div>
 
       <Card className="p-5 sm:p-6">
@@ -193,7 +184,7 @@ export function BusinessesScreen() {
             menuClassName="w-[260px]"
             align="end"
             searchPlaceholder="Search industries"
-            options={industryOptions(data?.industryCounts)}
+            options={pickers.industries}
           />
           <OptionPicker
             label="City"
@@ -204,7 +195,7 @@ export function BusinessesScreen() {
             menuClassName="w-[260px]"
             align="end"
             searchPlaceholder="Search cities"
-            options={cityOptions}
+            options={pickers.cities}
           />
         </div>
 

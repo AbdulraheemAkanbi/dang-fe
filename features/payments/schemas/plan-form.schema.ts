@@ -12,23 +12,25 @@ export const planFormSchema = z
     name: z
       .string()
       .trim()
-      .min(3, "Plan name must be at least 3 characters")
+      .min(2, "Plan name must be at least 2 characters")
       .max(60, "Keep the name under 60 characters"),
     description: z
       .string()
       .trim()
-      .min(10, "Add a short description members will see")
+      .min(2, "Add a short description members will see")
       .max(160, "Keep the description under 160 characters"),
     iconUrl: z.string().optional(),
     iconName: z.string().optional(),
-    currency: z.enum(["NGN", "USD"]),
+    tier: z.enum(["baby", "boss", "leader"]),
+    currency: z.enum(["NGN", "GBP", "USD", "EUR"]),
+    showOnPricingPage: z.boolean(),
+    isRecommended: z.boolean(),
     monthlyPrice: price,
     annualPrice: price,
     access: z
-      .array(z.enum(["community", "live", "leaderboard", "inner_circle"]))
-      .min(1, "Choose at least one access rule"),
+      .array(z.enum(["community", "live", "leaderboard", "inner_circle"])),
     benefits: z
-      .array(z.object({ value: z.string().trim().max(80, "Keep it under 80 characters") }))
+      .array(z.object({ value: z.string().trim().max(120, "Keep it under 120 characters") }))
       .max(8, "Up to 8 benefits"),
   })
   .refine((v) => v.monthlyPrice !== "" || v.annualPrice !== "", {

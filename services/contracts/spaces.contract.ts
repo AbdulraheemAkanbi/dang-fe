@@ -64,8 +64,31 @@ export const spaceSchema = z.object({
 });
 export type ApiSpace = z.infer<typeof spaceSchema>;
 
-/** `GET /spaces` returns a plain array. */
-export const spaceListSchema = z.array(spaceSchema);
+/**
+ * One page of a list. The API moved `/spaces` and `/spaces/{id}/applications` to
+ * `{ items, page, pageSize, total, totalPages, hasNext, hasPrevious }` (Dec 2026) and documents
+ * `/spaces/{id}/members` as `{ items, nextCursor }`; a plain array (the old shape) is still read.
+ */
+export const pageOf = <T extends z.ZodType>(item: T) =>
+  z.union([
+    z.array(item).transform((items) => ({ items, hasNext: false, nextCursor: undefined as string | undefined })),
+    z
+      .object({
+        items: z.array(item),
+        hasNext: z.boolean().nullish(),
+        page: z.number().nullish(),
+        totalPages: z.number().nullish(),
+        nextCursor: z.string().nullish(),
+      })
+      .transform((v) => ({
+        items: v.items,
+        hasNext: v.hasNext ?? (v.page != null && v.totalPages != null ? v.page < v.totalPages : false),
+        nextCursor: v.nextCursor ?? undefined,
+      })),
+  ]);
+
+/** `GET /spaces`: one page. */
+export const spaceListSchema = pageOf(spaceSchema);
 
 /** A space membership, as returned by join, invite, apply, applications and role endpoints. The members list uses `spaceMemberItemSchema` instead. */
 export const spaceMemberSchema = z.object({
@@ -94,8 +117,12 @@ export const spaceMemberSchema = z.object({
 });
 export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
 
-/** Plain array of memberships, used by `GET /spaces/{id}/applications`. The members list returns a page (`spaceMemberPageSchema`). */
-export const spaceMemberListSchema = z.array(spaceMemberSchema);
+/**
+ * `GET /spaces/{id}/applications`: one page of memberships. Swagger lists `page`/`pageSize` for it
+ * since Dec 2026; `pageOf` reads both that page and the older plain array. The members list has its
+ * own cursor page (`spaceMemberPageSchema`).
+ */
+export const spaceMemberListSchema = pageOf(spaceMemberSchema);
 
 /** One row of GET /spaces/{id}/members (real response). No spaceId or status here. */
 export const spaceMemberItemSchema = z.object({

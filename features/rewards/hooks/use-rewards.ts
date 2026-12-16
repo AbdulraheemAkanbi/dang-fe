@@ -13,6 +13,7 @@ export const rewardKeys = {
   badges: () => [...rewardKeys.all, "badges"] as const,
   milestones: () => [...rewardKeys.all, "milestones"] as const,
   leaderboard: (f: LeaderFilters) => [...rewardKeys.all, "leaderboard", f] as const,
+  publicLeaders: (month: string) => [...rewardKeys.all, "public-leaders", month] as const,
   member: (id: string) => [...rewardKeys.all, "member", id] as const,
   history: (id: string, f: object) => [...rewardKeys.all, "member", id, "history", f] as const,
 };
@@ -74,3 +75,7 @@ export const useAdjustPoints = () =>
 export const useExportActions = () => useMutation({ mutationFn: async () => saveFile(await rewardsService.exportActions(), "point-rules.csv") });
 export const useExportLeaderboard = () =>
   useMutation({ mutationFn: async (f: { period: LeaderFilters["period"]; search: string }) => saveFile(await rewardsService.exportLeaderboard(f), `leaderboard-${f.period}.csv`) });
+
+/** The public share page's top 3 for `month` (YYYY-MM). Works signed out. */
+export const usePublicLeaders = (month: string) =>
+  useQuery({ queryKey: rewardKeys.publicLeaders(month), queryFn: () => rewardsService.publicLeaders(month), retry: 1 });

@@ -1,27 +1,28 @@
 "use client";
 
-import { ArrowRight, Check, Pause, Pencil, Play, X } from "lucide-react";
+import { ArrowRight, Check, Pause, Pencil, Play, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { ACCESS_RULES } from "../data/mock";
+import { ACCESS_RULES, TIER_LABEL } from "../labels";
 import { usePlan } from "../hooks/use-payments";
 import type { AuditEvent, Subscription } from "../types";
-import { PlanStatusDialog } from "./plan-status-dialog";
+import { PlanStatusDialog, type PlanAction } from "./plan-status-dialog";
 import {
   BackLink,
   DetailRows,
   formatAmount,
-  formatCompactNaira,
   formatDate,
   formatDateTime,
   InfoNote,
   KpiCard,
   Panel,
+  perCurrencyText,
   PersonCell,
   PlanStatusBadge,
   SubStatusBadge,
@@ -86,7 +87,8 @@ function SubscriptionBars({ months }: { months: { label: string; count: number; 
 
 export function PlanDetailScreen({ planId }: { planId: string }) {
   const { data: plan, isPending, isError } = usePlan(planId);
-  const [statusOpen, setStatusOpen] = useState(false);
+  const router = useRouter();
+  const [action, setAction] = useState<PlanAction | null>(null);
 
   if (isPending)
     return (
@@ -107,7 +109,8 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
     );
 
   const interval = plan.monthlyPrice !== undefined ? "month" : "year";
-  const price = plan.monthlyPrice ?? plan.annualPrice ?? 0;
+  const price = plan.monthlyPrice ?? plan.annualPrice;
+  const otherPrices = plan.prices.filter((p) => p.currency !== plan.currency);
   const bothPrices = plan.monthlyPrice !== undefined && plan.annualPrice !== undefined;
 
   return (
@@ -121,16 +124,27 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
             <PlanStatusBadge status={plan.status} />
           </div>
           <p className="mt-1 text-sm text-ink-muted">
-            {plan.description} • {bothPrices ? "Monthly or annual" : interval === "month" ? "Monthly" : "Annual"} membership
+            {plan.description} • {TIER_LABEL[plan.tier]} access{price !== undefined && ` • ${bothPrices ? "Monthly or annual" : interval === "month" ? "Monthly" : "Annual"}`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {plan.status !== "draft" && (
+        <div className="flex flex-wrap items-center gap-2">
+          {plan.status === "draft" ? (
+            <>
+              {!plan.hasPurchases && (
+                <Button variant="outline-danger" size="lg" leftIcon={<Trash2 className="size-4" aria-hidden />} onClick={() => setAction("delete")}>
+                  Delete
+                </Button>
+              )}
+              <Button variant="outline" size="lg" leftIcon={<Send className="size-4" aria-hidden />} onClick={() => setAction("publish")}>
+                Publish
+              </Button>
+            </>
+          ) : (
             <Button
               variant="outline"
               size="lg"
               leftIcon={plan.status === "active" ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
-              onClick={() => setStatusOpen(true)}
+              onClick={() => setAction("status")}
             >
               {plan.status === "active" ? "Deactivate" : "Activate"}
             </Button>
@@ -144,18 +158,19 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Current price"
-          value={`${formatAmount(price, plan.currency, false)} / ${interval}`}
-          caption={`${plan.currency} • recurring${bothPrices ? ` • ${formatAmount(plan.annualPrice ?? 0, plan.currency, false)}/yr` : ""}`}
+          value={price === undefined ? "Not set" : `${formatAmount(price, plan.currency, false)} / ${interval}`}
+          caption={price === undefined ? "Add a price to publish" : `${plan.currency} • recurring${bothPrices ? ` • ${formatAmount(plan.annualPrice ?? 0, plan.currency, false)}/yr` : ""}`}
         />
         <KpiCard
           label="Current subscribers"
           value={plan.subscriberCount.toLocaleString("en-NG")}
-          caption={`+${plan.newThisMonth} this month`}
+          caption={plan.newThisMonth !== undefined ? `+${plan.newThisMonth} this month` : "Active, past due and scheduled to cancel"}
         />
         <KpiCard
           label="Monthly recurring"
-          value={plan.currency === "NGN" ? formatCompactNaira(plan.mrr) : "—"}
-          caption={plan.currency === "NGN" ? "From active subscriptions" : "NGN subscriptions only"}
+          value={perCurrencyText(plan.mrr)}
+          valueClassName={Object.keys(plan.mrr).length > 1 ? "text-[20px]" : undefined}
+          caption="From active subscriptions, per currency"
         />
         <KpiCard label="Created" value={formatDate(plan.createdAt)} caption={`Last updated ${formatDate(plan.updatedAt)}`} />
       </div>
@@ -168,15 +183,26 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
                 { label: "Description", value: <span className="block max-w-sm">{plan.description}</span> },
                 {
                   label: "Price",
-                  value: [
-                    plan.monthlyPrice !== undefined && `${formatAmount(plan.monthlyPrice, plan.currency, false)} ${plan.currency} / month`,
-                    plan.annualPrice !== undefined && `${formatAmount(plan.annualPrice, plan.currency, false)} ${plan.currency} / year`,
-                  ]
-                    .filter(Boolean)
-                    .join(" • "),
+                  value:
+                    [
+                      plan.monthlyPrice !== undefined && `${formatAmount(plan.monthlyPrice, plan.currency, false)} ${plan.currency} / month`,
+                      plan.annualPrice !== undefined && `${formatAmount(plan.annualPrice, plan.currency, false)} ${plan.currency} / year`,
+                    ]
+                      .filter(Boolean)
+                      .join(" • ") || "Not set",
                 },
-                { label: "Billing interval", value: bothPrices ? "Monthly or annual • recurring" : `${interval === "month" ? "Monthly" : "Annual"} • recurring` },
-                { label: "Plan identifier", value: <span className="font-mono text-[13px]">{plan.identifier}</span> },
+                ...(otherPrices.length
+                  ? [
+                      {
+                        label: "Other currencies",
+                        value: otherPrices.map((p) => `${formatAmount(p.amount, p.currency)} / ${p.cycle === "monthly" ? "month" : "year"}`).join(" • "),
+                      },
+                    ]
+                  : []),
+                { label: "Billing interval", value: price === undefined ? "—" : bothPrices ? "Monthly or annual • recurring" : `${interval === "month" ? "Monthly" : "Annual"} • recurring` },
+                { label: "Access level", value: `${TIER_LABEL[plan.tier]}${plan.hasPurchases ? " • locked, people have bought it" : ""}` },
+                { label: "Pricing page", value: `${plan.showOnPricingPage ? "Shown" : "Hidden"}${plan.isRecommended ? " • marked recommended" : ""}` },
+                ...(plan.identifier ? [{ label: "Plan code", value: <span className="font-mono text-[13px]">{plan.identifier}</span> }] : []),
               ]}
             />
           </Panel>
@@ -218,6 +244,7 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
         </div>
 
         <Panel title="Audit history">
+          {plan.audit.length === 0 && <p className="text-sm text-ink-muted">No changes recorded yet.</p>}
           <Timeline
             items={plan.audit.map((e) => ({
               id: e.id,
@@ -233,9 +260,11 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
         </Panel>
       </div>
 
-      <Panel title="New subscriptions" description={`Last 12 months • ${plan.monthly.at(-1)?.label ?? ""} is month-to-date`}>
-        <SubscriptionBars months={plan.monthly} />
-      </Panel>
+      {plan.monthly.length > 0 && (
+        <Panel title="New subscriptions" description={`Last ${plan.monthly.length} months • ${plan.monthly.at(-1)?.label ?? ""} is month-to-date`}>
+          <SubscriptionBars months={plan.monthly} />
+        </Panel>
+      )}
 
       <Panel
         title="Recent subscribers"
@@ -256,7 +285,7 @@ export function PlanDetailScreen({ planId }: { planId: string }) {
         />
       </Panel>
 
-      <PlanStatusDialog plan={statusOpen ? plan : null} onClose={() => setStatusOpen(false)} />
+      <PlanStatusDialog plan={action ? plan : null} action={action ?? undefined} onClose={() => setAction(null)} onDeleted={() => router.push("/payments/plans")} />
     </div>
   );
 }
