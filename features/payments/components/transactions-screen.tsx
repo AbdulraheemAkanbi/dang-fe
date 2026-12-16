@@ -10,12 +10,12 @@ import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
-import { resolveRange } from "../api/payments.service";
-import { PROVIDER_LABEL, SOURCE_LABEL } from "../data/mock";
+import { rangeDates } from "@/services/payments.service";
+import { PROVIDER_LABEL, SOURCE_LABEL } from "../labels";
 import { useTransactions } from "../hooks/use-payments";
 import { useUrlState } from "../hooks/use-url-state";
 import { transactionFiltersSchema, type TransactionFilters } from "../schemas/filters.schema";
-import type { Transaction } from "../types";
+import { PAY_CURRENCIES, type PayCurrency, type Transaction } from "../types";
 import {
   FilterChip,
   FilterSelect,
@@ -40,11 +40,11 @@ const RANGE_LABEL: Record<TransactionFilters["range"], string> = {
 
 function rangeText(f: TransactionFilters): string {
   if (f.range === "today") return `Today, ${formatDate(new Date().toISOString())}`;
-  const [from, to] = resolveRange({ preset: f.range, from: f.from, to: f.to });
-  return `${formatDayMonth(new Date(from).toISOString())} – ${formatDate(new Date(to - 1).toISOString())}`;
+  const { from, to } = rangeDates({ preset: f.range, from: f.from, to: f.to });
+  return `${formatDayMonth(`${from}T12:00:00Z`)} – ${formatDate(`${to}T12:00:00Z`)}`;
 }
 
-const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
+const plain = (n: number) => n.toLocaleString("en-NG");
 
 function AmountFilter({
   f,
@@ -99,7 +99,7 @@ export function TransactionsScreen() {
 
   const amountChip =
     f.min !== undefined || f.max !== undefined
-      ? `Amount: ${f.min !== undefined ? naira(f.min) : "Any"} – ${f.max !== undefined ? naira(f.max) : "Any"}`
+      ? `Amount: ${f.min !== undefined ? plain(f.min) : "Any"} – ${f.max !== undefined ? plain(f.max) : "Any"}`
       : null;
   const anyFilter = Boolean(f.search || f.source || f.status || f.provider || f.currency || amountChip || f.range !== "30d");
 
@@ -201,7 +201,7 @@ export function TransactionsScreen() {
           label="Source"
           value={f.source}
           onChange={(source) => setF({ source })}
-          options={(["membership", "course", "event"] as const).map((v) => ({ value: v, label: SOURCE_LABEL[v] }))}
+          options={(["membership", "course", "event", "other"] as const).map((v) => ({ value: v, label: SOURCE_LABEL[v] }))}
         />
         <FilterSelect
           label="Status"
@@ -224,10 +224,7 @@ export function TransactionsScreen() {
           label="Currency"
           value={f.currency}
           onChange={(currency) => setF({ currency })}
-          options={[
-            { value: "NGN", label: "NGN" },
-            { value: "USD", label: "USD" },
-          ]}
+          options={PAY_CURRENCIES.map((c) => ({ value: c, label: c }))}
         />
         {amountChip && <FilterChip label={amountChip} onRemove={() => setF({ min: undefined, max: undefined })} />}
         {f.search && <FilterChip label={`Search: “${f.search}”`} onRemove={() => { setSearch(""); setF({ search: "" }); }} />}
@@ -247,8 +244,16 @@ export function TransactionsScreen() {
 
       <div className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-1 rounded-lg bg-surface-page px-4 py-3 text-[13px] text-ink-muted" aria-live="polite">
         <span className="font-medium text-ink">{data ? data.totalItems.toLocaleString("en-NG") : "—"} transactions</span>
-        <span>Successful: {data ? formatAmount(data.totals.NGN, "NGN") : "—"} NGN</span>
-        <span>Successful: {data ? formatAmount(data.totals.USD, "USD") : "—"}</span>
+        {data && Object.keys(data.totals).length > 0 ? (
+          (Object.entries(data.totals) as [PayCurrency, number][]).map(([c, n]) => (
+            <span key={c}>
+              Successful: {formatAmount(n, c, c !== "NGN")}
+              {c === "NGN" ? " NGN" : ""}
+            </span>
+          ))
+        ) : (
+          <span>Successful: —</span>
+        )}
         <span>Currencies are totalled separately — no conversion applied</span>
       </div>
 

@@ -15,15 +15,15 @@ import { usePlans, usePlanStats } from "../hooks/use-payments";
 import { useUrlState } from "../hooks/use-url-state";
 import { planFiltersSchema } from "../schemas/filters.schema";
 import type { Plan, PlanRow, PlanSort } from "../types";
-import { PlanStatusDialog } from "./plan-status-dialog";
+import { PlanStatusDialog, type PlanAction } from "./plan-status-dialog";
 import {
   FilterSelect,
   formatAmount,
-  formatCompactNaira,
   formatDate,
   InfoNote,
   KpiCard,
   ListFooter,
+  perCurrencyText,
   PlanStatusBadge,
   TwoLine,
 } from "./shared";
@@ -54,7 +54,9 @@ export function PlanIcon({ plan, className }: { plan: Pick<Plan, "tone" | "iconU
 }
 
 /** "₦8,000" + "NGN • monthly" (or both prices when a plan offers both). */
-export function priceLines(plan: Pick<Plan, "monthlyPrice" | "annualPrice" | "currency">): { top: string; bottom: string } {
+export function priceLines(plan: Pick<Plan, "monthlyPrice" | "annualPrice" | "currency" | "prices">): { top: string; bottom: string } {
+  if (plan.monthlyPrice === undefined && plan.annualPrice === undefined) return { top: "No price yet", bottom: "Needed to publish" };
+  const others = [...new Set(plan.prices.map((p) => p.currency).filter((c) => c !== plan.currency))];
   const parts: string[] = [];
   if (plan.monthlyPrice !== undefined) parts.push(`${formatAmount(plan.monthlyPrice, plan.currency, false)} / mo`);
   if (plan.annualPrice !== undefined) parts.push(`${formatAmount(plan.annualPrice, plan.currency, false)} / yr`);
@@ -63,7 +65,7 @@ export function priceLines(plan: Pick<Plan, "monthlyPrice" | "annualPrice" | "cu
     top: only
       ? formatAmount(plan.monthlyPrice ?? plan.annualPrice ?? 0, plan.currency, false)
       : (parts[0] ?? ""),
-    bottom: only ? `${plan.currency} • ${plan.monthlyPrice !== undefined ? "monthly" : "yearly"}` : `${parts[1]} • ${plan.currency}`,
+    bottom: `${only ? `${plan.currency} • ${plan.monthlyPrice !== undefined ? "monthly" : "yearly"}` : `${parts[1]} • ${plan.currency}`}${others.length ? ` • also ${others.join(", ")}` : ""}`,
   };
 }
 
@@ -78,7 +80,7 @@ export function PlansScreen() {
 
   const { data, isPending, isError, refetch } = usePlans(f);
   const { data: stats, isPending: statsPending } = usePlanStats();
-  const [statusTarget, setStatusTarget] = useState<PlanRow | null>(null);
+  const [target, setTarget] = useState<{ plan: PlanRow; action: PlanAction } | null>(null);
   const filtered = f.search !== "" || f.status !== "" || f.interval !== "";
 
   const columns: readonly DataTableColumn<PlanRow>[] = [
@@ -109,7 +111,7 @@ export function PlansScreen() {
     {
       id: "updated",
       header: "Last updated",
-      cell: (p) => <TwoLine top={formatDate(p.updatedAt)} bottom={`by ${p.updatedBy}`} />,
+      cell: (p) => <TwoLine top={formatDate(p.updatedAt)} bottom={p.updatedBy !== "DANG team" ? `by ${p.updatedBy}` : undefined} />,
     },
     {
       id: "actions",
@@ -133,13 +135,17 @@ export function PlansScreen() {
                 onSelect: () => router.push(`/payments/subscribers?plan=${p.id}`),
               },
               ...(p.status === "draft"
-                ? [{ id: "publish", label: "Continue editing", onSelect: () => router.push(`/payments/plans/${p.id}/edit`) }]
+                ? [
+                    { id: "edit", label: "Continue editing", onSelect: () => router.push(`/payments/plans/${p.id}/edit`) },
+                    { id: "publish", label: "Publish plan", onSelect: () => setTarget({ plan: p, action: "publish" }) },
+                    ...(p.hasPurchases ? [] : [{ id: "delete", label: "Delete draft", tone: "danger" as const, divider: true, onSelect: () => setTarget({ plan: p, action: "delete" }) }]),
+                  ]
                 : [
                     {
                       id: "status",
                       label: p.status === "active" ? "Deactivate plan" : "Activate plan",
                       tone: p.status === "active" ? ("danger" as const) : ("default" as const),
-                      onSelect: () => setStatusTarget(p),
+                      onSelect: () => setTarget({ plan: p, action: "status" }),
                     },
                   ]),
             ]}
@@ -165,10 +171,11 @@ export function PlansScreen() {
           caption="Across all plans"
         />
         <KpiCard
-          label="Monthly recurring (NGN)"
+          label="Monthly recurring"
           loading={statsPending}
-          value={stats ? formatCompactNaira(stats.mrrNgn) : ""}
-          caption="Active NGN subscriptions only"
+          value={stats ? perCurrencyText(stats.mrr) : ""}
+          valueClassName={stats && Object.keys(stats.mrr).length > 1 ? "text-[20px]" : undefined}
+          caption="Each currency on its own, never converted"
         />
       </div>
 
@@ -249,7 +256,7 @@ export function PlansScreen() {
         cancelled automatically.
       </InfoNote>
 
-      <PlanStatusDialog plan={statusTarget} onClose={() => setStatusTarget(null)} />
+      <PlanStatusDialog plan={target?.plan ?? null} action={target?.action} onClose={() => setTarget(null)} />
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
   milestoneListSchema,
   overviewSchema,
   PERIOD_CODE,
+  publicLeadersSchema,
   RARITY_CODE,
   TIER_CODE,
   triggersSchema,
@@ -135,8 +136,12 @@ export const rewardsService = {
   /* Leaderboard */
   leaderboard: (f: LeaderFilters & { tier?: string }): Promise<LeaderList> =>
     http.get(`${BASE}/leaderboard`, { query: { page: f.page, pageSize: f.pageSize, q: f.search.trim() || undefined, period: f.period, tier: f.tier }, schema: leaderListSchema }),
+  /** The share page's top 3 for a calendar month (YYYY-MM, UTC). Public: no sign-in, no token sent. */
+  publicLeaders: (month: string, limit = 3) =>
+    http.get("/public/leaderboard", { query: { month, limit }, auth: false, schema: publicLeadersSchema }),
+
   exportLeaderboard: (f: { period: LeaderFilters["period"]; search: string }) =>
-    http.download(`${BASE}/leaderboard/export`, { query: { period: f.period, q: f.search.trim() || undefined, pageSize: 5000 } }),
+    http.download(`${BASE}/leaderboard/export`, { query: { period: f.period, q: f.search.trim() || undefined } }),
 
   /* Members */
   memberRewards: (id: string): Promise<MemberRewards> => http.get(`${BASE}/members/${enc(id)}`, { schema: memberRewardsSchema }),

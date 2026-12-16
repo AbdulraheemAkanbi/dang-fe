@@ -58,8 +58,31 @@ export const spaceSchema = z.object({
 });
 export type ApiSpace = z.infer<typeof spaceSchema>;
 
-/** `GET /spaces` returns a plain array. */
-export const spaceListSchema = z.array(spaceSchema);
+/**
+ * One page of a list. The API moved `/spaces` and `/spaces/{id}/applications` to
+ * `{ items, page, pageSize, total, totalPages, hasNext, hasPrevious }` (Dec 2026) and documents
+ * `/spaces/{id}/members` as `{ items, nextCursor }`; a plain array (the old shape) is still read.
+ */
+export const pageOf = <T extends z.ZodType>(item: T) =>
+  z.union([
+    z.array(item).transform((items) => ({ items, hasNext: false, nextCursor: undefined as string | undefined })),
+    z
+      .object({
+        items: z.array(item),
+        hasNext: z.boolean().nullish(),
+        page: z.number().nullish(),
+        totalPages: z.number().nullish(),
+        nextCursor: z.string().nullish(),
+      })
+      .transform((v) => ({
+        items: v.items,
+        hasNext: v.hasNext ?? (v.page != null && v.totalPages != null ? v.page < v.totalPages : false),
+        nextCursor: v.nextCursor ?? undefined,
+      })),
+  ]);
+
+/** `GET /spaces`: one page. */
+export const spaceListSchema = pageOf(spaceSchema);
 
 /** A space membership. From POST /spaces/{id}/join and GET /spaces/{id}/members (real responses). */
 export const spaceMemberSchema = z.object({
@@ -88,5 +111,5 @@ export const spaceMemberSchema = z.object({
 });
 export type ApiSpaceMember = z.infer<typeof spaceMemberSchema>;
 
-/** `GET /spaces/{id}/members` returns a plain array. */
-export const spaceMemberListSchema = z.array(spaceMemberSchema);
+/** `GET /spaces/{id}/members` (cursor) and `/applications` (pages): one page. */
+export const spaceMemberListSchema = pageOf(spaceMemberSchema);

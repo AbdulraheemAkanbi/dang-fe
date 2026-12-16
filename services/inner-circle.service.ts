@@ -14,6 +14,7 @@ import type {
   StrikeInput,
 } from "@/features/inner-circle/types";
 import { http } from "./core/http-client";
+import { readAllPages } from "./core/paging";
 import {
   connectSchema,
   defaultersSchema,
@@ -222,8 +223,13 @@ export const innerCircleService = {
   reviewFlag: (id: string) => http.post(`${BASE}/chat/flags/${enc(id)}/review`),
 
   /* Meetings */
-  listMeetings: (tab: MeetingTab | "all", q = "", page = 1) =>
-    http.get(`${BASE}/meetings`, { query: { tab, q: q.trim() || undefined, page, pageSize: 50 }, schema: meetingListSchema }),
+  /** The Meetings tabs have no pager, so every page of the tab is read (100 a page). */
+  async listMeetings(tab: MeetingTab | "all", q = "") {
+    const { first, items } = await readAllPages((page) =>
+      http.get(`${BASE}/meetings`, { query: { tab, q: q.trim() || undefined, page, pageSize: 100 }, schema: meetingListSchema })
+    );
+    return { ...first, items, page: 1, totalPages: 1 };
+  },
   getMeeting: (id: string) => http.get(`${BASE}/meetings/${enc(id)}`, { schema: meetingSchema }),
   async createMeeting(input: MeetingInput) {
     return http.post(`${BASE}/meetings`, { body: { ...(await meetingBody(input)), publish: input.publish ?? true, notifyMembers: input.notifyMembers }, schema: meetingSchema });

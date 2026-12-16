@@ -15,14 +15,15 @@ import { Card } from "@/components/ui/card";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { SOURCE_LABEL } from "../data/mock";
+import { Select } from "@/components/ui/select";
+import { SOURCE_LABEL } from "../labels";
 import { useRevenueOverview } from "../hooks/use-payments";
 import { useUrlState } from "../hooks/use-url-state";
-import type { DateRangePreset, RevenueSource, Transaction } from "../types";
+import { PAY_CURRENCIES, type DateRangePreset, type RevenueSource, type Transaction } from "../types";
 import { RevenueTrendChart } from "./revenue-trend-chart";
 import {
   formatAmount,
-  formatCompactNaira,
+  formatCompact,
   formatDate,
   formatTime,
   KpiCard,
@@ -37,6 +38,7 @@ const overviewSchema = z.object({
   range: z.enum(["today", "7d", "30d", "custom"]).catch("30d"),
   from: ymd,
   to: ymd,
+  currency: z.enum(["NGN", "GBP", "USD", "EUR"]).catch("NGN"),
 });
 
 /** Pill toggle with the dark selected state from the design. */
@@ -101,7 +103,7 @@ const RECENT_COLUMNS: readonly DataTableColumn<Transaction>[] = [
     header: "Item",
     cell: (t) => (
       <TwoLine
-        top={`${t.item}${t.source === "course" ? "" : ` • ${t.itemDetail}`}`}
+        top={`${t.item}${t.source === "course" || t.itemDetail === t.item ? "" : ` • ${t.itemDetail}`}`}
         bottom={t.reference}
       />
     ),
@@ -122,12 +124,19 @@ const RECENT_COLUMNS: readonly DataTableColumn<Transaction>[] = [
 export function OverviewScreen() {
   const [range, setRange] = useUrlState(overviewSchema);
   const [mode, setMode] = useState<"overall" | "source">("source");
-  const { data, isPending, isError, refetch } = useRevenueOverview({
-    preset: range.range,
-    from: range.from,
-    to: range.to,
-  });
+  const { data, isPending, isError, refetch } = useRevenueOverview(
+    {
+      preset: range.range,
+      from: range.from,
+      to: range.to,
+    },
+    range.currency
+  );
   const k = data?.kpis;
+  const cur = range.currency;
+  const money = (n: number) => formatCompact(n, cur);
+  const pctTrend = (t: { changePercent: number; periodLabel: string } | undefined) =>
+    t && { text: pctText(t.changePercent), up: t.changePercent >= 0, good: t.changePercent >= 0, periodLabel: t.periodLabel };
   // Transactions links keep the selected period.
   const txRange = new URLSearchParams(
     Object.entries({ range: range.range, from: range.from, to: range.to }).filter(
@@ -136,6 +145,7 @@ export function OverviewScreen() {
   ).toString();
   const txHref = (extra: { source?: RevenueSource; status?: "failed" } = {}) => {
     const qs = new URLSearchParams(txRange);
+    if (cur !== "NGN") qs.set("currency", cur);
     if (extra.source) qs.set("source", extra.source);
     if (extra.status) qs.set("status", extra.status);
     const s = qs.toString();
@@ -151,6 +161,14 @@ export function OverviewScreen() {
           value={range.range}
           options={RANGE_OPTIONS}
           onChange={(v) => setRange({ range: v, from: undefined, to: undefined })}
+        />
+        <Select
+          aria-label="Currency"
+          variant="filter"
+          className="h-10 min-w-[120px] text-ink"
+          value={cur}
+          onChange={(e) => setRange({ currency: e.target.value as typeof cur })}
+          options={PAY_CURRENCIES.map((c) => ({ value: c, label: `Currency: ${c}` }))}
         />
         {range.range === "custom" && (
           <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
@@ -191,20 +209,20 @@ export function OverviewScreen() {
             <KpiCard
               label="Gross revenue"
               loading={isPending}
-              value={k ? formatCompactNaira(k.gross) : ""}
+              value={k ? money(k.gross) : ""}
               caption="Before refunds & fees"
               icon={<Coins className="size-5" aria-hidden />}
               iconClassName="bg-brand-500"
-              trend={k && { text: pctText(k.grossTrend.changePercent), up: k.grossTrend.changePercent >= 0, good: k.grossTrend.changePercent >= 0, periodLabel: k.grossTrend.periodLabel }}
+              trend={pctTrend(k?.grossTrend)}
             />
             <KpiCard
               label="Net collected"
               loading={isPending}
-              value={k ? formatCompactNaira(k.net) : ""}
+              value={k ? money(k.net) : ""}
               caption="After refunds & fees"
               icon={<CreditCard className="size-5" aria-hidden />}
               iconClassName="bg-success-accent"
-              trend={k && { text: pctText(k.netTrend.changePercent), up: k.netTrend.changePercent >= 0, good: k.netTrend.changePercent >= 0, periodLabel: k.netTrend.periodLabel }}
+              trend={pctTrend(k?.netTrend)}
             />
             <KpiCard
               label="Successful payments"
@@ -213,7 +231,7 @@ export function OverviewScreen() {
               caption="Completed transactions"
               icon={<CircleCheck className="size-5" aria-hidden />}
               iconClassName="bg-pink-accent"
-              trend={k && { text: pctText(k.successfulTrend.changePercent), up: k.successfulTrend.changePercent >= 0, good: k.successfulTrend.changePercent >= 0, periodLabel: k.successfulTrend.periodLabel }}
+              trend={pctTrend(k?.successfulTrend)}
             />
             <KpiCard
               label="Failed payments"
@@ -224,7 +242,7 @@ export function OverviewScreen() {
               iconClassName="bg-danger"
               href={txHref({ status: "failed" })}
               // More failures is bad, so an increase is red.
-              trend={k && { text: `${k.failedTrend.change >= 0 ? "+" : ""}${k.failedTrend.change}`, up: k.failedTrend.change >= 0, good: k.failedTrend.change <= 0, periodLabel: k.failedTrend.periodLabel }}
+              trend={k?.failedTrend && { text: `${k.failedTrend.change >= 0 ? "+" : ""}${k.failedTrend.change}`, up: k.failedTrend.change >= 0, good: k.failedTrend.change <= 0, periodLabel: k.failedTrend.periodLabel }}
             />
           </div>
 
@@ -233,7 +251,7 @@ export function OverviewScreen() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-heading text-lg font-medium">Revenue trend</h2>
-                  <p className="mt-0.5 text-[13px] text-ink-muted">Successful payments by day • NGN</p>
+                  <p className="mt-0.5 text-[13px] text-ink-muted">Successful payments by day • {cur}</p>
                 </div>
                 <PillToggle
                   ariaLabel="Chart view"
@@ -247,17 +265,17 @@ export function OverviewScreen() {
               </div>
               {mode === "source" && (
                 <ul className="mt-4 flex flex-wrap gap-5 text-[13px] text-ink-muted">
-                  {(["membership", "course", "event"] as const).map((s) => (
+                  {(["membership", "course", "event", ...(data?.trend.some((d) => d.other > 0) ? (["other"] as const) : [])] as const).map((s) => (
                     <li key={s} className="flex items-center gap-2">
                       <span className="size-2 rounded-full" style={{ background: SOURCE_COLOR[s] }} />
-                      {s === "event" ? "Event tickets" : `${SOURCE_LABEL[s]}s`}
+                      {s === "event" ? "Event tickets" : s === "other" ? "Other" : `${SOURCE_LABEL[s]}s`}
                     </li>
                   ))}
                 </ul>
               )}
               <div className="mt-4">
                 {data ? (
-                  <RevenueTrendChart data={data.trend} mode={mode} />
+                  <RevenueTrendChart data={data.trend} mode={mode} currency={cur} />
                 ) : (
                   <Skeleton className="h-[290px]" />
                 )}
@@ -288,15 +306,17 @@ export function OverviewScreen() {
                           <span className="size-2 shrink-0 rounded-full" style={{ background: SOURCE_COLOR[s.source] }} />
                           <span className="min-w-0 flex-1">
                             <span className="block text-sm font-medium text-ink">
-                              {s.source === "event" ? "Event tickets" : `${SOURCE_LABEL[s.source]}s`}
+                              {s.source === "event" ? "Event tickets" : s.source === "other" ? "Other" : `${SOURCE_LABEL[s.source]}s`}
                             </span>
-                            <span className="block text-xs text-ink-muted">
-                              {s.count.toLocaleString("en-NG")}{" "}
-                              {s.source === "membership" ? "payments" : s.source === "course" ? "purchases" : "orders"}
-                            </span>
+                            {s.count > 0 && (
+                              <span className="block text-xs text-ink-muted">
+                                {s.count.toLocaleString("en-NG")}{" "}
+                                {s.source === "membership" ? "payments" : s.source === "course" ? "purchases" : "orders"}
+                              </span>
+                            )}
                           </span>
                           <span className="text-right">
-                            <span className="block text-sm font-medium text-ink">{formatCompactNaira(s.amount)}</span>
+                            <span className="block text-sm font-medium text-ink">{money(s.amount)}</span>
                             <span className="block text-xs text-ink-muted">{s.share}%</span>
                           </span>
                           <ChevronRight className="size-4 text-ink" aria-hidden />
@@ -306,9 +326,9 @@ export function OverviewScreen() {
                   </ul>
                   <dl className="mt-3 space-y-2 rounded-lg bg-surface-page p-3.5 text-xs">
                     {[
-                      ["Gross revenue", formatCompactNaira(data.kpis.gross)],
-                      ["Refunds", `— ${formatAmount(data.refunds, "NGN")}`],
-                      ["Provider fees", `— ${formatAmount(data.fees, "NGN")}`],
+                      ["Gross revenue", money(data.kpis.gross)],
+                      ...(data.refunds !== undefined ? [["Refunds", `— ${formatAmount(data.refunds, cur)}`]] : []),
+                      ...(data.fees !== undefined ? [["Provider fees", `— ${formatAmount(data.fees, cur)}`]] : []),
                     ].map(([label, value]) => (
                       <div key={label} className="flex justify-between text-ink-muted">
                         <dt>{label}</dt>
@@ -317,7 +337,7 @@ export function OverviewScreen() {
                     ))}
                     <div className="flex justify-between font-medium text-ink">
                       <dt>Net collected</dt>
-                      <dd>{formatCompactNaira(data.kpis.net)}</dd>
+                      <dd>{money(data.kpis.net)}</dd>
                     </div>
                   </dl>
                 </>
@@ -340,6 +360,7 @@ export function OverviewScreen() {
               getRowId={(t) => t.id}
               isLoading={isPending}
               minWidth={760}
+              emptyState="No payments in this period."
             />
           </Card>
         </>

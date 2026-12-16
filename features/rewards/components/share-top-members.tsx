@@ -1,7 +1,7 @@
 "use client";
 
 import { BadgeCheck, MessageCircle, Send, Share2, X } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
@@ -152,6 +152,7 @@ export function ShareTopMembersButton({
 }) {
   const toast = useToastStore((s) => s.push);
   const leaders = top?.slice(0, 3) ?? [];
+  const shareHintId = useId();
   const [period, setPeriod] = useState<Period | null>(null);
   const [step, setStep] = useState<"compose" | "done">("compose");
   const [caption, setCaption] = useState("");
@@ -246,17 +247,24 @@ export function ShareTopMembersButton({
 
   return (
     <>
-      <button
-        type="button"
-        disabled={leaders.length === 0}
-        onClick={open}
-        className={cn(
-          "inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-page disabled:opacity-50",
-          className,
-        )}
-      >
-        <Share2 className="size-4" aria-hidden /> Share
-      </button>
+      {/* The title sits on a wrapper: a disabled button gets no hover events, so its own title may not show. */}
+      <span title={leaders.length === 0 ? "Nothing to share yet: nobody has earned points this month." : undefined} className="inline-flex">
+        <button
+          type="button"
+          disabled={leaders.length === 0}
+          onClick={open}
+          aria-describedby={leaders.length === 0 ? shareHintId : undefined}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-ink hover:bg-surface-page disabled:cursor-not-allowed disabled:opacity-50",
+            className,
+          )}
+        >
+          <Share2 className="size-4" aria-hidden /> Share
+        </button>
+        <span id={shareHintId} className="sr-only">
+          Nobody has earned points this month yet.
+        </span>
+      </span>
 
       {/* One dialog for both steps: swapping two native <dialog>s fires their close events out of order. */}
       <Dialog

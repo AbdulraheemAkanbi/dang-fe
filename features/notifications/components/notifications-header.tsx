@@ -3,12 +3,17 @@
 import { ArrowLeft, FileCheck2, Settings } from "lucide-react";
 import Link from "next/link";
 import { Button, LinkButton } from "@/components/ui/button";
+import { errorMessage } from "@/services/core/api-error";
+import type { ActivityTab } from "@/services/inbox.service";
 import { useToastStore } from "@/stores/toast-store";
-import { useMarkNotificationsRead } from "../hooks/use-notifications";
+import { useMarkAllNotificationsRead } from "../hooks/use-notifications";
 
-export function NotificationsHeader({ backHref }: { backHref?: string }) {
+const TAB_NAME: Record<ActivityTab, string> = { activity: "", members: " in Members", payments: " in Payments", learning: " in Learning hub", spaces: " in Spaces", events: " in Events" };
+
+/** `tab` = the list's current tab: "Mark all as read" clears just that tab (every area on All). */
+export function NotificationsHeader({ backHref, tab = "activity" }: { backHref?: string; tab?: ActivityTab }) {
   const push = useToastStore((s) => s.push);
-  const markAll = useMarkNotificationsRead();
+  const markAll = useMarkAllNotificationsRead();
 
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -33,9 +38,9 @@ export function NotificationsHeader({ backHref }: { backHref?: string }) {
           leftIcon={<FileCheck2 className="size-4" aria-hidden />}
           loading={markAll.isPending}
           onClick={() =>
-            markAll.mutate(undefined, {
-              onSuccess: () => push({ tone: "success", title: "All notifications marked as read" }),
-              onError: () => push({ tone: "error", title: "Couldn't update notifications" }),
+            markAll.mutate(tab, {
+              onSuccess: () => push({ tone: "success", title: `Everything${TAB_NAME[tab]} marked as read` }),
+              onError: (e) => push({ tone: "error", title: "Couldn't update notifications", description: errorMessage(e) }),
             })
           }
         >

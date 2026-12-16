@@ -6,17 +6,21 @@ export type VerificationState = "pending" | "changes" | "rejected";
 export type WaitingFilter = "any" | "2" | "5" | "7";
 
 export interface Owner {
+  /** Member id (links to `/members/{id}`). */
+  memberId?: string;
   name: string;
   avatarUrl?: string;
   plan: PlanId;
-  since: string;
-  /** Members-store id when the owner exists there. */
-  memberId?: string;
-  otherBusinesses: number;
-  moderation: "clean" | "warned";
+  since?: string;
+  /** Only when the API sends them. */
+  otherBusinesses?: number;
+  moderation?: "clean" | "warned";
+  membershipActive?: boolean;
 }
 
 export interface Verification {
+  /** The request id: verify / ask for changes / reject act on this. */
+  id: string;
   state: VerificationState;
   /** "First submission", "Changed the business name". */
   checking: string;
@@ -25,13 +29,29 @@ export interface Verification {
   closedAt?: string;
   /** What we told the owner. */
   note?: string;
+  /** Proof submitted with the request. */
+  cac?: string;
+  proofFile?: string;
+  proofUploadedAt?: string;
+  cacChecked?: boolean;
+  ownerMatches?: boolean;
+}
+
+export interface HistoryEntry {
+  id: string;
+  at: string;
+  label: string;
+  by?: string;
+  note?: string;
 }
 
 export interface Business {
   id: string;
   name: string;
-  /** Tile colour. */
+  /** Tile colour (derived from the name: the API stores none). */
   color: string;
+  logoUrl?: string;
+  tagline?: string;
   industry: string;
   city: string;
   country: string;
@@ -44,12 +64,10 @@ export interface Business {
   website: string;
   instagram: string;
   phone: string;
-  cac: string;
-  cacChecked: boolean;
-  proofFile: string;
-  proofUploadedAt: string;
-  ownerMatches: boolean;
+  email: string;
+  whatsapp: string;
   views: number;
+  history: HistoryEntry[];
 }
 
 export interface BusinessFilters {
@@ -67,9 +85,7 @@ export interface BusinessList {
   pageSize: number;
   totalItems: number;
   totalPages: number;
-  scopeCounts: Record<BusinessScope, number>;
-  industryCounts: Record<string, number>;
-  cityCounts: Record<string, number>;
+  scopeCounts: Partial<Record<BusinessScope, number>>;
 }
 
 export interface VerificationFilters {
@@ -87,23 +103,47 @@ export interface VerificationList {
   pageSize: number;
   totalItems: number;
   totalPages: number;
-  stateCounts: Record<VerificationState, number>;
-  industryCounts: Record<string, number>;
-  waitingCounts: Record<WaitingFilter, number>;
+  stateCounts: Partial<Record<VerificationState, number>>;
+  /** Requests waiting longer than 2 / 5 / 7 days. */
+  waitingCounts: Partial<Record<WaitingFilter, number>>;
   now: number;
 }
 
 export interface DirectoryStats {
   businesses: number;
-  businessesChange: number;
+  businessesChange?: number;
   verified: number;
-  verifiedChange: number;
+  verifiedChange?: number;
   waiting: number;
-  waitingChange: number;
+  waitingChange?: number;
   views: number;
-  viewsChange: number;
+  viewsChange?: number;
   servicesCount: number;
 }
+
+export interface FilterOption {
+  value: string;
+  count?: number;
+}
+
+export interface DirectoryFilterOptions {
+  industries: FilterOption[];
+  /** Cities grouped by country. */
+  countries: { country: string; cities: FilterOption[] }[];
+  categories: FilterOption[];
+}
+
+export interface Reason {
+  code: string;
+  label: string;
+}
+
+export interface DirectoryReasons {
+  changes: Reason[];
+  reject: Reason[];
+}
+
+export type MessageChannel = "IN_APP" | "EMAIL" | "BOTH";
 
 /* ---------------- Services ---------------- */
 
@@ -116,10 +156,12 @@ export interface Service {
   status: ServiceStatus;
   /** Number of businesses offering it. */
   uses: number;
+  /** A few businesses using it, when the API sends them. */
+  businesses?: Business[];
 }
 
 export interface ServiceFilters {
-  scope: "official" | "suggested";
+  scope: ServiceStatus;
   search: string;
   category: string;
   page: number;
@@ -132,6 +174,5 @@ export interface ServiceList {
   pageSize: number;
   totalItems: number;
   totalPages: number;
-  scopeCounts: { official: number; suggested: number };
-  categoryCounts: Record<string, number>;
+  scopeCounts: Partial<Record<ServiceStatus, number>>;
 }

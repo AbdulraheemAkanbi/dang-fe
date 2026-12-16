@@ -187,7 +187,7 @@ export const contentListSchema = z.unknown().transform((v): ContentPage => {
   const items = rows(v, "content", "pieces").map(toContent);
   const totalItems = num(v, "total", "totalItems", "count", "meta.total") ?? items.length;
   const pageSize = num(v, "pageSize", "limit", "meta.pageSize") ?? Math.max(items.length, 1);
-  const status = countsOf(facet(v, "status", "statuses", "statusCounts", "pills"), (k) => (lower(k) === "drafts" ? "draft" : (lower(k) ?? k)));
+  const status = countsOf(facet(v, "tabCounts", "status", "statuses", "statusCounts", "pills"), (k) => (lower(k) === "drafts" ? "draft" : (lower(k) ?? k)));
   const types = countsOf(facet(v, "type", "types", "typeCounts"), (k) => TYPE_OF[k.toUpperCase()] ?? lower(k) ?? k);
   const access = countsOf(facet(v, "access", "accessCounts"), (k) => accessOf(k));
   const tier = at(v, "tier") ?? at(v, "engagement") ?? {};

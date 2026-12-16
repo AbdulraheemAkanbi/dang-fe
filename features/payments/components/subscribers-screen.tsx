@@ -8,20 +8,20 @@ import { Card } from "@/components/ui/card";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { SearchInput } from "@/components/ui/search-input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { PROVIDER_LABEL } from "../data/mock";
+import { PROVIDER_LABEL } from "../labels";
 import { usePlans, useSubscriberStats, useSubscriptions } from "../hooks/use-payments";
 import { useUrlState } from "../hooks/use-url-state";
 import { planFiltersSchema, subscriberFiltersSchema } from "../schemas/filters.schema";
-import type { Subscription, SubscriptionStatus } from "../types";
+import { PAY_CURRENCIES, type Subscription, type SubscriptionStatus } from "../types";
 import {
   FilterChip,
   FilterSelect,
   formatAmount,
-  formatCompactNaira,
   formatDate,
   formatDayMonth,
   KpiCard,
   ListFooter,
+  perCurrencyText,
   PersonCell,
   SubStatusBadge,
 } from "./shared";
@@ -29,6 +29,7 @@ import {
 const STATUS_OPTIONS: readonly { value: SubscriptionStatus; label: string }[] = [
   { value: "active", label: "Active" },
   { value: "past_due", label: "Past due" },
+  { value: "paused", label: "Paused" },
   { value: "scheduled_cancel", label: "Scheduled to cancel" },
   { value: "expired", label: "Expired" },
   { value: "cancelled", label: "Cancelled" },
@@ -37,7 +38,7 @@ const PROVIDER_OPTIONS = (["paystack", "flutterwave", "stripe"] as const).map((v
   value,
   label: PROVIDER_LABEL[value],
 }));
-const ALL_PLANS = planFiltersSchema.parse({ pageSize: 50 });
+const ALL_PLANS = planFiltersSchema.parse({ pageSize: 50, sort: "name" });
 
 function renewalCell(s: Subscription) {
   if (s.status === "scheduled_cancel" && s.cancelAt) return `Ends ${formatDayMonth(s.cancelAt)}`;
@@ -74,6 +75,7 @@ export function SubscribersScreen() {
     f.status && { key: "status", label: `Status: ${STATUS_OPTIONS.find((o) => o.value === f.status)?.label}`, clear: () => setF({ status: "" }) },
     f.interval && { key: "interval", label: `Interval: ${f.interval === "monthly" ? "Monthly" : "Annual"}`, clear: () => setF({ interval: "" }) },
     f.provider && { key: "provider", label: `Payment: ${PROVIDER_LABEL[f.provider]}`, clear: () => setF({ provider: "" }) },
+    f.currency && { key: "currency", label: `Currency: ${f.currency}`, clear: () => setF({ currency: "" }) },
     f.search && { key: "search", label: `Search: “${f.search}”`, clear: () => { setSearch(""); setF({ search: "" }); } },
   ].filter((c): c is { key: string; label: string; clear: () => void } => Boolean(c));
 
@@ -122,7 +124,13 @@ export function SubscribersScreen() {
           label="Active subscriptions"
           loading={statsPending}
           value={stats?.active.toLocaleString("en-NG") ?? ""}
-          caption={stats && `NGN ${stats.activeNgn.toLocaleString("en-NG")} • USD ${stats.activeUsd}`}
+          caption={
+            stats &&
+            (Object.entries(stats.activeBy)
+              .map(([c, n]) => `${c} ${n?.toLocaleString("en-NG")}`)
+              .join(" • ") ||
+              "Across all currencies")
+          }
           href="/payments/subscribers?status=active"
           active={f.status === "active" && !f.renewal}
         />
@@ -131,7 +139,7 @@ export function SubscribersScreen() {
           loading={statsPending}
           value={stats?.pastDue ?? ""}
           valueClassName="text-[#b7791f]"
-          caption="In grace period"
+          caption={stats?.expired ? `In grace period • ${stats.expired.toLocaleString("en-NG")} expired` : "In grace period"}
           href="/payments/subscribers?status=past_due"
           active={f.status === "past_due"}
         />
@@ -147,7 +155,7 @@ export function SubscribersScreen() {
           label="Renewing in 7 days"
           loading={statsPending}
           value={stats?.renewing7d ?? ""}
-          caption={stats && `${formatCompactNaira(stats.renewing7dAmount)} expected`}
+          caption={stats && (Object.keys(stats.renewing7dAmount).length ? `${perCurrencyText(stats.renewing7dAmount)} expected` : "Next 7 days")}
           href="/payments/subscribers?renewal=7"
           active={f.renewal === "7"}
         />
@@ -179,6 +187,7 @@ export function SubscribersScreen() {
             ]}
           />
           <FilterSelect label="Payment" value={f.provider} onChange={(provider) => setF({ provider })} options={PROVIDER_OPTIONS} />
+          <FilterSelect label="Currency" value={f.currency} onChange={(currency) => setF({ currency })} options={PAY_CURRENCIES.map((c) => ({ value: c, label: c }))} />
         </div>
 
         {chips.length > 0 && (

@@ -27,10 +27,11 @@ export const subscriberFiltersSchema = z.object({
   search: z.string().catch(""),
   plan: z.string().catch(""),
   status: z
-    .enum(["", "active", "past_due", "scheduled_cancel", "expired", "cancelled"])
+    .enum(["", "active", "past_due", "paused", "scheduled_cancel", "expired", "cancelled"])
     .catch(""),
   interval: z.enum(["", "monthly", "annual"]).catch(""),
   provider: z.enum(["", "paystack", "flutterwave", "stripe"]).catch(""),
+  currency: z.enum(["", "NGN", "GBP", "USD", "EUR"]).catch(""),
   /** Next renewal within N days. */
   renewal: z.enum(["", "7", "30"]).catch(""),
   page,
@@ -43,10 +44,10 @@ export const transactionFiltersSchema = z.object({
   range: z.enum(["today", "7d", "30d", "90d", "custom"]).catch("30d"),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
-  source: z.enum(["", "membership", "course", "event"]).catch(""),
+  source: z.enum(["", "membership", "course", "event", "other"]).catch(""),
   status: z.enum(["", "successful", "pending", "failed", "refunded"]).catch(""),
   provider: z.enum(["", "paystack", "flutterwave", "stripe"]).catch(""),
-  currency: z.enum(["", "NGN", "USD"]).catch(""),
+  currency: z.enum(["", "NGN", "GBP", "USD", "EUR"]).catch(""),
   min: optionalAmount,
   max: optionalAmount,
   page,

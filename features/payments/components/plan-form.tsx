@@ -19,19 +19,27 @@ import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
+import { ApiError, errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { planIdentifier } from "../api/payments.service";
-import { ACCESS_RULES } from "../data/mock";
 import { useCreatePlan, usePlan, useUpdatePlan } from "../hooks/use-payments";
+import { ACCESS_RULES, TIER_LABEL } from "../labels";
 import {
   parsePrice,
   planFormSchema,
   type PlanFormValues,
 } from "../schemas/plan-form.schema";
-import type { Plan, PlanInput } from "../types";
-import { BackLink, formatAmount } from "./shared";
+import { PAY_CURRENCIES, type PayCurrency, type Plan, type PlanInput } from "../types";
+import { BackLink, CURRENCY_SYMBOL, formatAmount } from "./shared";
+
+/** "DANG Leader" → "DANG_LEADER" (the API's plan code; set once, on create). */
+const planCode = (name: string) =>
+  name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
 
 const DESCRIPTION_MAX = 160;
 const ICON_MAX_BYTES = 1_000_000;
@@ -39,6 +47,9 @@ const ICON_MAX_BYTES = 1_000_000;
 const EMPTY: PlanFormValues = {
   name: "",
   description: "",
+  tier: "baby",
+  showOnPricingPage: true,
+  isRecommended: false,
   currency: "NGN",
   monthlyPrice: "",
   annualPrice: "",
@@ -52,6 +63,9 @@ function toValues(plan: Plan): PlanFormValues {
     description: plan.description,
     iconUrl: plan.iconUrl,
     iconName: plan.iconUrl ? "Current icon" : undefined,
+    tier: plan.tier,
+    showOnPricingPage: plan.showOnPricingPage,
+    isRecommended: plan.isRecommended,
     currency: plan.currency,
     monthlyPrice: plan.monthlyPrice?.toString() ?? "",
     annualPrice: plan.annualPrice?.toString() ?? "",
@@ -65,11 +79,15 @@ function toInput(v: PlanFormValues, status: PlanInput["status"]): PlanInput {
     name: v.name.trim(),
     description: v.description.trim(),
     iconUrl: v.iconUrl,
+    tier: v.tier,
     currency: v.currency,
     monthlyPrice: parsePrice(v.monthlyPrice),
     annualPrice: parsePrice(v.annualPrice),
     access: v.access,
     benefits: v.benefits.map((b) => b.value.trim()).filter(Boolean),
+    showOnPricingPage: v.showOnPricingPage,
+    isRecommended: v.isRecommended,
+    code: planCode(v.name),
     status,
   };
 }
@@ -104,11 +122,11 @@ function PriceInput({
   currency,
   invalid,
   ...rest
-}: React.InputHTMLAttributes<HTMLInputElement> & { currency: "NGN" | "USD"; invalid: boolean }) {
+}: React.InputHTMLAttributes<HTMLInputElement> & { currency: PayCurrency; invalid: boolean }) {
   return (
     <div className="relative">
       <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-subtle">
-        {currency === "NGN" ? "₦" : "$"}
+        {CURRENCY_SYMBOL[currency]}
       </span>
       <Input inputMode="decimal" invalid={invalid} className="h-11 pl-7" {...rest} />
     </div>
@@ -129,7 +147,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
   const router = useRouter();
   const toast = useToastStore((s) => s.push);
   const create = useCreatePlan();
-  const update = useUpdatePlan(plan?.id ?? "");
+  const update = useUpdatePlan(plan);
   const iconInput = useRef<HTMLInputElement>(null);
   const [iconError, setIconError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -154,7 +172,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
   const currency = v.currency ?? "NGN";
   const monthly = parsePrice(v.monthlyPrice ?? "");
   const annual = parsePrice(v.annualPrice ?? "");
-  const identifier = plan?.identifier ?? planIdentifier(v.name ?? "", { monthlyPrice: monthly, annualPrice: annual, currency });
+  const identifier = plan ? plan.identifier || "Set by the server" : planCode(v.name ?? "") || "Generated from the name";
   const listedBenefits = (v.benefits ?? []).filter((b) => b?.value?.trim()).length;
   const savings =
     monthly && annual ? Math.round((1 - annual / (monthly * 12)) * 100) : undefined;
@@ -165,7 +183,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
         setSubmitting(status);
         const input = toInput(values, status);
         const options = {
-          onSuccess: (saved: Plan) => {
+          onSuccess: (saved: { id: string; name: string }) => {
             toast({
               tone: "success",
               title: isEdit ? "Plan updated" : status === "active" ? "Plan published" : "Draft saved",
@@ -180,7 +198,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
               setError("name", { message: err.message });
               return;
             }
-            toast({ tone: "error", title: "Couldn’t save the plan", description: "Please try again." });
+            toast({ tone: "error", title: "Couldn’t save the plan", description: errorMessage(err) });
           },
         };
         if (isEdit) update.mutate(input, options);
@@ -318,11 +336,11 @@ export function PlanForm({ plan }: { plan?: Plan }) {
             </div>
 
             <FormField
-              label="Internal plan identifier"
+              label="Plan code"
               hint={
                 isEdit
                   ? "Set when the plan was created. It can’t be changed."
-                  : "Generated automatically. It cannot be edited after the plan is created."
+                  : "Generated from the name. It can’t be edited after the plan is created."
               }
             >
               {(field) => (
@@ -356,10 +374,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
                         value={c.value}
                         onChange={(e) => c.onChange(e.target.value)}
                         disabled={isEdit}
-                        options={[
-                          { value: "NGN", label: "NGN (₦)" },
-                          { value: "USD", label: "USD ($)" },
-                        ]}
+                        options={PAY_CURRENCIES.map((c) => ({ value: c, label: `${c} (${CURRENCY_SYMBOL[c]})` }))}
                       />
                     )}
                   />
@@ -378,7 +393,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
             </div>
             <p className="-mt-2 text-xs text-ink-subtle">
               Set at least one price. Leave the other empty if the plan only bills one way.
-              {isEdit && " Currency can’t change after a plan has subscribers."}
+              {isEdit && plan.prices.some((p) => p.currency !== plan.currency) && ` Prices in ${[...new Set(plan.prices.filter((p) => p.currency !== plan.currency).map((p) => p.currency))].join(", ")} are kept as they are.`}
             </p>
 
             <div className="rounded-lg bg-surface-page p-4">
@@ -408,6 +423,27 @@ export function PlanForm({ plan }: { plan?: Plan }) {
           </Section>
 
           <Section id="plan-benefits" title="Benefits & access" description="Mapped to DANG’s existing tier and access rules">
+            <FormField
+              label="Access level"
+              required
+              hint={isEdit && plan.hasPurchases ? "Locked: people have bought this plan." : "The membership tier members on this plan get."}
+            >
+              {(field) => (
+                <Controller
+                  control={control}
+                  name="tier"
+                  render={({ field: c }) => (
+                    <Select
+                      {...field}
+                      value={c.value}
+                      disabled={isEdit && plan.hasPurchases}
+                      onChange={(e) => c.onChange(e.target.value)}
+                      options={(["baby", "boss", "leader"] as const).map((t) => ({ value: t, label: TIER_LABEL[t] }))}
+                    />
+                  )}
+                />
+              )}
+            </FormField>
             <fieldset>
               <legend className="sr-only">Access rules</legend>
               <Controller
@@ -417,8 +453,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
                   <ul className="space-y-3.5">
                     {ACCESS_RULES.map((rule) => {
                       const checked = field.value.includes(rule.id);
-                      // A locked rule stays as it is (included or not); product owns it.
-                      const disabled = Boolean(rule.locked);
+                      const disabled = false;
                       return (
                         <li key={rule.id}>
                           <label className={cn("flex items-start gap-3", disabled ? "cursor-not-allowed" : "cursor-pointer")}>
@@ -450,6 +485,24 @@ export function PlanForm({ plan }: { plan?: Plan }) {
                 )}
               />
               {errors.access && <p className="mt-2 text-xs text-danger">{errors.access.message}</p>}
+            </fieldset>
+
+            <fieldset className="space-y-3 border-t border-line pt-4">
+              <legend className="sr-only">Pricing page</legend>
+              <label className="flex cursor-pointer items-start gap-3">
+                <Checkbox className="mt-0.5" {...register("showOnPricingPage")} />
+                <span>
+                  <span className="block text-sm text-ink">Show on the pricing page</span>
+                  <span className="block text-xs text-ink-muted">Hidden plans can still be given to members from their profile.</span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3">
+                <Checkbox className="mt-0.5" {...register("isRecommended")} />
+                <span>
+                  <span className="block text-sm text-ink">Mark as recommended</span>
+                  <span className="block text-xs text-ink-muted">Highlighted on the pricing page.</span>
+                </span>
+              </label>
             </fieldset>
 
             <div>
@@ -514,7 +567,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
               },
               {
                 label: "Benefits",
-                value: `${v.access?.length ?? 0} access ${v.access?.length === 1 ? "rule" : "rules"} • ${listedBenefits} listed`,
+                value: `${TIER_LABEL[v.tier ?? "baby"]} • ${v.access?.length ?? 0} access ${v.access?.length === 1 ? "rule" : "rules"} • ${listedBenefits} listed`,
                 section: "plan-benefits",
               },
               {
@@ -522,7 +575,7 @@ export function PlanForm({ plan }: { plan?: Plan }) {
                 value: isEdit && plan.status === "inactive" ? "Closed to new subscriptions" : "New subscriptions",
                 section: "plan-basics",
               },
-              { label: "Visibility", value: "Pricing page", section: "plan-basics" },
+              { label: "Visibility", value: v.showOnPricingPage ? `Pricing page${v.isRecommended ? " • recommended" : ""}` : "Hidden from the pricing page", section: "plan-benefits" },
             ].map((row) => (
               <div key={row.label}>
                 <button

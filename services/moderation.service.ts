@@ -49,6 +49,7 @@ import {
 } from "@/features/moderation/data/labels";
 import { z } from "zod";
 import { http, type DownloadedFile } from "./core/http-client";
+import { readAllPages } from "./core/paging";
 
 /**
  * `/admin/moderation/*`: report cases, the post approval queue (Anonymous tab), crisis signals
@@ -376,13 +377,14 @@ export const moderationService = {
     const q = f.search.trim() || undefined;
     const tabs = f.status === "all" ? SIGNAL_TABS : [f.status];
     const pages = await Promise.all(
+      // The Crisis tab has no pager: read every page of each tab (100 a page).
       tabs.map((tab) =>
-        http
-          .get("/admin/moderation/crisis", {
-            query: { tab, q, page: 1, pageSize: 100 },
-            schema: signalListSchema,
-          })
-          .then((p) => ({ tab, p }))
+        readAllPages((page) =>
+        http.get("/admin/moderation/crisis", {
+          query: { tab, q, page, pageSize: 100 },
+          schema: signalListSchema,
+        })
+      ).then(({ first, items }) => ({ tab, p: { ...first, items } }))
       )
     );
     const counts = {

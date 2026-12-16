@@ -34,6 +34,8 @@ export type InboxIcon = "report" | "ticket" | "mention" | "content" | "invite" |
 export interface InboxItem {
   id: string;
   kind: InboxKind;
+  /** Team activity area: MEMBERS, PAYMENTS, LEARNING, SPACES, EVENTS (null for personal items). */
+  area?: string;
   icon: InboxIcon;
   title: string;
   detail: string;
@@ -49,6 +51,10 @@ export interface Inbox {
   unread: number;
   /** Items in this tab on the server (the panel shows the newest 50). */
   total: number;
+  page: number;
+  totalPages: number;
+  /** Unread per API tab code (all, mentions, …, activity, members, payments, learning, spaces, events). */
+  tabUnread: Record<string, number>;
   now: number;
 }
 

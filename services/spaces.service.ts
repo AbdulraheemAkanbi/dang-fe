@@ -12,6 +12,9 @@ import {
 } from "./contracts/spaces.contract";
 import { http } from "./core/http-client";
 
+/** Stop after this many pages (100 rows each) so a runaway list can't hang the screen. */
+const MAX_PAGES = 20;
+
 /** `/spaces`: community spaces. */
 export const spacesService = {
   /** [Admin] Create a space. */
@@ -19,12 +22,18 @@ export const spacesService = {
     return http.post("/spaces", { body: input, schema: spaceSchema });
   },
 
-  /** [Member] List visible spaces. Plain array; the only server-side filter is category. */
-  getSpaces(category?: string): Promise<ApiSpace[]> {
-    return http.get("/spaces", {
-      query: { category },
-      schema: spaceListSchema,
-    });
+  /**
+   * [Member] Every space the admin can see (`tab=all`: joined or not), read page by page.
+   * Callers filter and page the result themselves.
+   */
+  async getSpaces(category?: string): Promise<ApiSpace[]> {
+    const all: ApiSpace[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const res = await http.get("/spaces", { query: { tab: "all", category, page, pageSize: 100 }, schema: spaceListSchema });
+      all.push(...res.items);
+      if (!res.hasNext || res.items.length === 0) break;
+    }
+    return all;
   },
 
   /** [Member] Get one space's details. */
@@ -54,11 +63,17 @@ export const spacesService = {
     return http.delete(`/spaces/${encodeURIComponent(id)}/members/me`);
   },
 
-  /** [Member] List the members of a space. Plain array, no paging. */
-  getSpaceMembers(id: string): Promise<ApiSpaceMember[]> {
-    return http.get(`/spaces/${encodeURIComponent(id)}/members`, {
-      schema: spaceMemberListSchema,
-    });
+  /** [Member] Every member of a space, following `nextCursor` 100 at a time. */
+  async getSpaceMembers(id: string): Promise<ApiSpaceMember[]> {
+    const all: ApiSpaceMember[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const res = await http.get(`/spaces/${encodeURIComponent(id)}/members`, { query: { limit: 100, cursor }, schema: spaceMemberListSchema });
+      all.push(...res.items);
+      cursor = res.nextCursor;
+      if (!cursor || res.items.length === 0) break;
+    }
+    return all;
   },
 
   /** [Member/Admin] Invite someone into a space. They are approved straight away. */
@@ -76,11 +91,15 @@ export const spacesService = {
     });
   },
 
-  /** [Member/Admin] List pending applications for a space. Plain array. */
-  getSpaceApplications(id: string): Promise<ApiSpaceMember[]> {
-    return http.get(`/spaces/${encodeURIComponent(id)}/applications`, {
-      schema: spaceMemberListSchema,
-    });
+  /** [Member/Admin] Every pending application for a space (oldest first), page by page. */
+  async getSpaceApplications(id: string): Promise<ApiSpaceMember[]> {
+    const all: ApiSpaceMember[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const res = await http.get(`/spaces/${encodeURIComponent(id)}/applications`, { query: { page, pageSize: 100 }, schema: spaceMemberListSchema });
+      all.push(...res.items);
+      if (!res.hasNext || res.items.length === 0) break;
+    }
+    return all;
   },
 
   /** [Member/Admin] Approve an application. memberId is the application's `id`. */

@@ -1,5 +1,9 @@
 import type { Inbox, InboxFilter, SearchResults, UrgentItem } from "@/features/account/types";
+import { ApiError } from "./core/api-error";
 import { http } from "./core/http-client";
+
+/** The Notifications page's tabs: the feed's team-activity tabs. */
+export type ActivityTab = "activity" | "members" | "payments" | "learning" | "spaces" | "events";
 import { feedSchema, inboxSummarySchema, searchSchema, TAB_CODE, urgentSchema } from "./contracts/inbox.contract";
 
 /** `/admin/inbox*`, `/admin/urgent` and `/admin/search`: the avatar menu's Inbox and Urgent, and the topbar search. */
@@ -11,12 +15,42 @@ export const inboxService = {
   },
 
   /** Items older than 90 days are cleared by the server. */
-  async feed(filter: InboxFilter, f: { unread?: boolean; q?: string; pageSize?: number } = {}): Promise<Inbox> {
+  async feed(filter: InboxFilter, f: { unread?: boolean; q?: string; page?: number; pageSize?: number } = {}): Promise<Inbox> {
     const res = await http.get("/admin/inbox/feed", {
-      query: { tab: TAB_CODE[filter], unread: f.unread || undefined, q: f.q?.trim() || undefined, page: 1, pageSize: f.pageSize ?? 50 },
+      query: { tab: TAB_CODE[filter], unread: f.unread || undefined, q: f.q?.trim() || undefined, page: f.page ?? 1, pageSize: f.pageSize ?? 50 },
       schema: feedSchema,
     });
     return { ...res, now: Date.now() };
+  },
+
+  /**
+   * Team activity for the Notifications page. Besides the documented tabs, the feed answers
+   * `tab=activity` (every area) and `members | payments | learning | spaces | events` (seen live, Dec 2026).
+   */
+  async activity(tab: ActivityTab, f: { unread?: boolean; q?: string; page?: number; pageSize?: number } = {}): Promise<Inbox> {
+    const res = await http.get("/admin/inbox/feed", {
+      query: { tab, unread: f.unread || undefined, q: f.q?.trim() || undefined, page: f.page ?? 1, pageSize: f.pageSize ?? 25 },
+      schema: feedSchema,
+    });
+    return { ...res, now: Date.now() };
+  },
+
+  /**
+   * Mark a whole activity tab read. `read-all` documents only the Inbox tabs, so if it refuses
+   * this one, the unread items are marked one by one (up to 500).
+   */
+  async readAllActivity(tab: ActivityTab): Promise<void> {
+    try {
+      await http.post("/admin/inbox/feed/read-all", { body: { tab } });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 400) throw e;
+      for (let i = 0; i < 5; i++) {
+        const page = await inboxService.activity(tab, { unread: true, page: 1, pageSize: 100 });
+        if (!page.items.length) break;
+        await Promise.all(page.items.map((it) => inboxService.markRead(it.id)));
+        if (page.totalPages <= 1) break;
+      }
+    }
   },
 
   markRead: (id: string) => http.post(`/admin/inbox/feed/${encodeURIComponent(id)}/read`),

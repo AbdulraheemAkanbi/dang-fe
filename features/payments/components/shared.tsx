@@ -8,8 +8,9 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PAGE_SIZES } from "@/features/learning-hub/schemas/course-filters.schema";
 import { cn } from "@/lib/cn";
-import type { Currency, SelectOption } from "@/types/common";
+import type { SelectOption } from "@/types/common";
 import type {
+  PayCurrency,
   PlanStatus,
   RevenueSource,
   SubscriptionStatus,
@@ -20,18 +21,30 @@ import type {
 
 const TZ = "Africa/Lagos";
 
-/** ₦8,000 / $15.00 USD (USD always shows cents, like the design). */
-export function formatAmount(amount: number, currency: Currency, withCode = true): string {
-  if (currency === "USD")
-    return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${withCode ? " USD" : ""}`;
-  return `₦${Math.round(amount).toLocaleString("en-NG")}`;
+export const CURRENCY_SYMBOL: Record<PayCurrency, string> = { NGN: "₦", GBP: "£", USD: "$", EUR: "€" };
+
+/** ₦8,000 / $15.00 USD / £12.50 GBP (foreign currencies always show cents, like the design). */
+export function formatAmount(amount: number, currency: PayCurrency, withCode = true): string {
+  if (currency !== "NGN")
+    return `${CURRENCY_SYMBOL[currency]}${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${withCode ? ` ${currency}` : ""}`;
+  return `₦${Math.round(amount).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
 }
 
 /** 18_420_000 -> "₦18.42M" */
-export function formatCompactNaira(amount: number): string {
-  if (Math.abs(amount) >= 1_000_000) return `₦${(amount / 1_000_000).toFixed(2)}M`;
-  if (Math.abs(amount) >= 1_000) return `₦${(amount / 1_000).toFixed(amount >= 100_000 ? 0 : 1)}K`;
-  return `₦${Math.round(amount)}`;
+export function formatCompact(amount: number, currency: PayCurrency = "NGN"): string {
+  const sym = CURRENCY_SYMBOL[currency];
+  if (Math.abs(amount) >= 1_000_000) return `${sym}${(amount / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(amount) >= 1_000) return `${sym}${(amount / 1_000).toFixed(amount >= 100_000 ? 0 : 1)}K`;
+  return `${sym}${currency === "NGN" ? Math.round(amount) : amount.toFixed(2)}`;
+}
+export const formatCompactNaira = (amount: number) => formatCompact(amount, "NGN");
+
+/** "₦1.2M • $480.00" — one entry per currency, never converted. */
+export function perCurrencyText(v: Partial<Record<PayCurrency, number>> | undefined, compact = true): string {
+  const parts = Object.entries(v ?? {})
+    .filter(([, n]) => n !== undefined)
+    .map(([c, n]) => (compact ? formatCompact(n!, c as PayCurrency) : formatAmount(n!, c as PayCurrency)));
+  return parts.length ? parts.join(" • ") : "—";
 }
 
 function parts(iso: string): Record<string, string> {
@@ -144,6 +157,7 @@ export function TxStatusBadge({ status }: { status: TransactionStatus }) {
 export const SUB_STATUS: Record<SubscriptionStatus, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   active: { label: "Active", tone: "success" },
   past_due: { label: "Past due", tone: "warning" },
+  paused: { label: "Paused", tone: "neutral" },
   // Still has access until the period ends.
   scheduled_cancel: { label: "Active", tone: "success" },
   expired: { label: "Expired", tone: "danger" },
@@ -170,6 +184,7 @@ export const SOURCE_COLOR: Record<RevenueSource, string> = {
   membership: "#5f55ec",
   course: "#e5a13a",
   event: "#d653c1",
+  other: "#8b909a",
 };
 
 export function SourceDot({ source, label }: { source: RevenueSource; label?: string }) {
