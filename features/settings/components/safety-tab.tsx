@@ -29,6 +29,7 @@ import {
   useUpdateSafety,
 } from "../hooks/use-settings";
 import { ROLE_NAME } from "../roles";
+import { CrisisKeywordsCard } from "./crisis-keywords-card";
 import { LoadError, Segmented, SettingRow, SettingsCard } from "./shared";
 
 const SENSITIVITY: ReadonlyArray<{ value: CrisisSensitivity; label: string }> = [
@@ -433,6 +434,7 @@ export function SafetyTab() {
       <CrisisResourcesCard />
       <ReportReasonsCard />
       <FlaggingCard />
+      <CrisisKeywordsCard />
     </div>
   );
 }

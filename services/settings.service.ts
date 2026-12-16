@@ -33,6 +33,24 @@ import {
   type SafetySettings,
   type UpdateGeneralInput,
   type UpdateSafetyInput,
+  brandingSchema,
+  crisisKeywordListSchema,
+  crisisKeywordSchema,
+  dataImportListSchema,
+  dataImportSchema,
+  exportEstimateSchema,
+  importPreviewSchema,
+  type Branding,
+  type CrisisCategory,
+  type CrisisKeyword,
+  type CrisisKeywordInput,
+  type DataImport,
+  type ExportEstimate,
+  type ExportSection,
+  type ImportInput,
+  type ImportSummary,
+  type KeywordStrength,
+  type UpdateBrandingInput,
 } from "./contracts/settings.contract";
 import type { StaffRole } from "./contracts/auth.contract";
 import { http, type DownloadedFile } from "./core/http-client";
@@ -105,6 +123,23 @@ export const settingsService = {
     return http.patch("/admin/settings/safety", { body: input });
   },
 
+  /** The phrases the crisis detector looks for. */
+  crisisKeywords(category?: CrisisCategory, signal?: AbortSignal): Promise<CrisisKeyword[]> {
+    return http.get("/admin/settings/safety/crisis-keywords", { query: { category }, signal, schema: crisisKeywordListSchema });
+  },
+
+  addCrisisKeyword(input: CrisisKeywordInput): Promise<CrisisKeyword> {
+    return http.post("/admin/settings/safety/crisis-keywords", { body: input, schema: crisisKeywordSchema });
+  },
+
+  updateCrisisKeyword(keywordId: string, input: { category?: CrisisCategory; strength?: KeywordStrength; isActive?: boolean }): Promise<void> {
+    return http.patch(`/admin/settings/safety/crisis-keywords/${id(keywordId)}`, { body: input });
+  },
+
+  removeCrisisKeyword(keywordId: string): Promise<void> {
+    return http.delete(`/admin/settings/safety/crisis-keywords/${id(keywordId)}`);
+  },
+
   crisisResources(signal?: AbortSignal): Promise<CrisisResource[]> {
     return http.get("/admin/settings/safety/crisis-resources", { signal, schema: crisisResourceListSchema });
   },
@@ -144,11 +179,46 @@ export const settingsService = {
     return http.delete(`/admin/settings/report-reasons/${id(reasonId)}`);
   },
 
+  /* ---------- Branding ---------- */
+
+  branding(signal?: AbortSignal): Promise<Branding> {
+    return http.get("/admin/settings/branding", { signal, schema: brandingSchema });
+  },
+
+  /** Logo and icon are BRANDING_IMAGE upload ids (null removes one). Members get these from `GET /community`. */
+  updateBranding(input: UpdateBrandingInput): Promise<Branding> {
+    return http.patch("/admin/settings/branding", { body: input, schema: brandingSchema });
+  },
+
   /* ---------- Data ---------- */
 
   /** Starts a background export; poll `exportById` until it is ready. */
   startExport(input: CreateExportInput): Promise<DataExport> {
     return http.post("/admin/data/exports", { body: input, schema: dataExportSchema });
+  },
+
+  /** Before exporting: member count, rows per section and a rough size. */
+  exportEstimate(query: { sections: ExportSection[]; from?: string; to?: string }, signal?: AbortSignal): Promise<ExportEstimate> {
+    return http.get("/admin/data/exports/estimate", { query, signal, schema: exportEstimateSchema });
+  },
+
+  /** Checks rows and says what would happen. Writes nothing. */
+  previewImport(input: ImportInput): Promise<ImportSummary> {
+    return http.post("/admin/data/imports/preview", { body: input, schema: importPreviewSchema });
+  },
+
+  /** Imports in the background: new members get a temporary password by email, existing ones are skipped. */
+  startImport(input: ImportInput): Promise<DataImport> {
+    return http.post("/admin/data/imports", { body: input, schema: dataImportSchema });
+  },
+
+  imports(signal?: AbortSignal): Promise<DataImport[]> {
+    return http.get("/admin/data/imports", { signal, schema: dataImportListSchema });
+  },
+
+  /** With its per-row report (cleared after 30 days). */
+  importById(importId: string, signal?: AbortSignal): Promise<DataImport> {
+    return http.get(`/admin/data/imports/${id(importId)}`, { signal, schema: dataImportSchema });
   },
 
   exports(signal?: AbortSignal): Promise<DataExport[]> {

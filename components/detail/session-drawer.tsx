@@ -8,8 +8,8 @@ import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { TIER_OPTIONS } from "../../features/learning-hub/data/options";
 import { useCreateSession } from "../../features/learning-hub/hooks/use-learning-hub";
 import {
   DURATION_OPTIONS,
@@ -53,11 +53,11 @@ export function SessionDrawer({ open, onClose, courseId, courseTitle }: Props) {
         description: `“${values.title}” has been added to the schedule.`,
       });
       onClose();
-    } catch {
+    } catch (e) {
       pushToast({
         tone: "error",
         title: "Couldn’t schedule session",
-        description: "Please try again.",
+        description: errorMessage(e),
       });
     }
   };
@@ -159,29 +159,6 @@ export function SessionDrawer({ open, onClose, courseId, courseTitle }: Props) {
                   invalid={invalid}
                   {...aria}
                   {...register("durationMins")}
-                />
-              )}
-            </FormField>
-            <FormField label="Required tier">
-              {(aria) => (
-                <Select
-                  options={TIER_OPTIONS}
-                  id={aria.id}
-                  {...register("requiredTier")}
-                />
-              )}
-            </FormField>
-            <FormField
-              label="Participant limit"
-              error={errors.participantLimit?.message}
-            >
-              {({ invalid, ...aria }) => (
-                <Input
-                  inputMode="numeric"
-                  placeholder="Optional"
-                  invalid={invalid}
-                  {...aria}
-                  {...register("participantLimit")}
                 />
               )}
             </FormField>

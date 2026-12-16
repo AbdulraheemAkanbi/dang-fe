@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authKeys, useCurrentAdmin } from "@/features/auth/hooks/use-auth";
 import { authService, ROLE_LABEL } from "@/services";
+import { inboxService } from "@/services/inbox.service";
 import { accountService } from "../api/account.service";
 import type { Account, AccountPatch, InboxFilter } from "../types";
 
@@ -34,9 +35,10 @@ export function useAccount(): { data: Account | undefined } {
     },
   };
 }
-export const useAccountSummary = () => useQuery({ queryKey: accountKeys.summary(), queryFn: () => accountService.summary() });
-export const useInbox = (f: InboxFilter, enabled = true) => useQuery({ queryKey: accountKeys.inbox(f), queryFn: () => accountService.inbox(f), enabled });
-export const useUrgent = (enabled = true) => useQuery({ queryKey: accountKeys.urgent(), queryFn: () => accountService.urgent(), enabled });
+/** Badge counts for the topbar avatar and the profile rail. Refreshes every minute. */
+export const useAccountSummary = () => useQuery({ queryKey: accountKeys.summary(), queryFn: inboxService.summary, refetchInterval: 60_000 });
+export const useInbox = (f: InboxFilter, enabled = true) => useQuery({ queryKey: accountKeys.inbox(f), queryFn: () => inboxService.feed(f), enabled });
+export const useUrgent = (enabled = true) => useQuery({ queryKey: accountKeys.urgent(), queryFn: inboxService.urgent, enabled, refetchInterval: 60_000 });
 
 function useAccountMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
   const qc = useQueryClient();
@@ -63,4 +65,10 @@ export const useRequestEmailChange = () =>
   useMutation({ mutationFn: (v: { email: string; password: string }) => authService.requestEmailChange(v.email.trim(), v.password) });
 
 export const useSignOutOthers = () => useAccountMutation(() => accountService.signOutOthers());
-export const useMarkInboxRead = () => useAccountMutation((ids: string[] | "all") => accountService.markRead(ids));
+/** One item by id, or every item in a tab (`{ all: filter }`). */
+export const useMarkInboxRead = () =>
+  useAccountMutation((v: string | { all: InboxFilter }) => (typeof v === "string" ? inboxService.markRead(v) : inboxService.readAll(v.all)));
+
+/** `/admin/search`; runs from 2 characters. */
+export const useAdminSearch = (q: string) =>
+  useQuery({ queryKey: [...accountKeys.all, "search", q.trim()], queryFn: () => inboxService.search(q), enabled: q.trim().length >= 2, staleTime: 30_000 });

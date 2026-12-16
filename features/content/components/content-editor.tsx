@@ -29,8 +29,8 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { zonedTimeToIso } from "@/lib/timezone";
 import { useToastStore } from "@/stores/toast-store";
-import { ACCESS_LABEL, ACCESS_ORDER, AUDIENCE, GROUPS, SERIES, TIMEZONE_OPTIONS, TYPE_LABEL } from "../data/mock";
-import { useContentItem, useSaveContent } from "../hooks/use-content";
+import { ACCESS_LABEL, ACCESS_ORDER, GROUPS, SERIES, TIMEZONE_OPTIONS, TYPE_LABEL } from "../data/mock";
+import { useAudience, useContentItem, useSaveContent } from "../hooks/use-content";
 import type { ContentAccess, ContentInput, ContentItem, ContentType, TimeZoneMode } from "../types";
 import { AudioField } from "./audio-field";
 import { PreviewDialog } from "./preview-dialog";
@@ -229,6 +229,7 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
   const router = useRouter();
   const toast = useToastStore((s) => s.push);
   const save = useSaveContent();
+  const reach = useAudience();
   const actions = useContentActions();
   const coverRef = useRef<HTMLInputElement>(null);
   const [coverError, setCoverError] = useState<string | null>(null);
@@ -248,7 +249,7 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
   const v = useWatch({ control }) as Values;
   const status = item?.status ?? "draft";
   const live = status === "published";
-  const audience = AUDIENCE[v.access];
+  const audience = reach[v.access];
   const duration = autoDuration(v);
   const videoOk = VIDEO_RE.test(v.videoUrl.trim());
 
@@ -296,7 +297,7 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
     if (!saved) return;
     const ok = await actions.publish(
       saved,
-      values.when === "now" ? { when: "now" } : { when: "schedule", at: zonedTimeToIso(values.date, values.time, TZ_ID[values.timezone]) }
+      values.when === "now" ? { when: "now" } : { when: "schedule", at: zonedTimeToIso(values.date, values.time, TZ_ID[values.timezone]), timezone: values.timezone }
     );
     setDialog(null);
     if (ok) router.push("/content");
@@ -545,7 +546,7 @@ export function ContentEditor({ item }: { item?: ContentItem }) {
                 options={ACCESS_ORDER.map((a) => ({
                   value: a,
                   label: ACCESS_LABEL[a],
-                  description: `${a === "everyone" ? "All " : ""}${AUDIENCE[a].toLocaleString("en-NG")} members`,
+                  description: `${a === "everyone" ? "All " : ""}${reach[a].toLocaleString("en-NG")} members`,
                 }))}
               />
             </Field>

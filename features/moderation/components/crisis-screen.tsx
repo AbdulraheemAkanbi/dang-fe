@@ -15,6 +15,7 @@ import { useSignals } from "../hooks/use-moderation";
 import type { CrisisSignal, CrisisStatus } from "../types";
 import { useCrisisActions } from "./crisis-dialogs";
 import { AnonymousPill, CRISIS_STATUS, CrisisStatusBadge, ModeratorChip, timeAgo } from "./shared";
+import { ref } from "../data/labels";
 
 const icon = (Icon: typeof Eye) => <Icon className="size-4" aria-hidden />;
 
@@ -34,7 +35,7 @@ export function CrisisScreen() {
       cell: (s) => (
         <Link href={`/community/moderation/crisis/${s.id}`} className="group block max-w-[380px]">
           <span className="flex items-center gap-2 text-xs text-ink-subtle">
-            {s.id} {s.anonymous && <AnonymousPill />}
+            {ref(s)} {s.anonymous && <AnonymousPill />}
           </span>
           <span className="mt-1 block truncate text-[15px] font-medium text-ink group-hover:text-brand-500">{s.text}</span>
           <span className="mt-0.5 block text-xs text-ink-subtle">
@@ -53,11 +54,11 @@ export function CrisisScreen() {
       className: "w-20",
       cell: (s) => (
         <span className="flex items-center gap-1">
-          <Link href={`/community/moderation/crisis/${s.id}`} aria-label={`Open ${s.id}`} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
+          <Link href={`/community/moderation/crisis/${s.id}`} aria-label={`Open ${ref(s)}`} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
             <Eye className="size-4" aria-hidden />
           </Link>
           <DropdownMenu
-            label={`Actions for ${s.id}`}
+            label={`Actions for ${ref(s)}`}
             width={240}
             triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
             trigger={<MoreVertical className="size-4" aria-hidden />}

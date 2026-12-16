@@ -1,6 +1,5 @@
 "use client";
 
-import { CURRENT_ADMIN } from "@/config/current-admin";
 import { ArrowLeft, ArrowRight, CircleCheck, Flag, MessageCircle, User } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -13,11 +12,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PlanBadge } from "@/features/members/components/shared";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { ME_ID, MODERATORS, PRIORITY_LABEL, REASON_LABEL } from "../data/mock";
-import { useReport, useUpdateReport } from "../hooks/use-moderation";
+import { useModerators, useReport, useUpdateReport } from "../hooks/use-moderation";
 import type { Priority, PriorRecord, Report, ReportOutcome, TimelineEntry } from "../types";
 import { useReportActions } from "./report-dialogs";
 import { ActionRow, clock, dateLong, firstName, KindPill, PRIORITY_DOT, PriorityBadge, ReportStatusBadge, timeAgo } from "./shared";
+import { PRIORITY_LABEL, REASON_LABEL, ref } from "../data/labels";
 
 export function Section({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -94,6 +93,7 @@ export function ReportCaseScreen({ id }: { id: string }) {
   const update = useUpdateReport();
   const actions = useReportActions();
   const toast = useToastStore((s) => s.push);
+  const mods = useModerators();
 
   if (isError)
     return (
@@ -122,7 +122,7 @@ export function ReportCaseScreen({ id }: { id: string }) {
     update.mutate({ id: r.id, ...p }, { onError: () => toast({ tone: "error", title: "Couldn’t update the case", description: "Please try again." }) });
   const go = (a: ReportOutcome) => actions.start(a, r);
   const first = firstName(r.author.name);
-  const assignee = MODERATORS.find((m) => m.id === r.assigneeId);
+  const assignee = mods.find(r.assigneeId);
 
   return (
     <div className="space-y-6">
@@ -131,7 +131,7 @@ export function ReportCaseScreen({ id }: { id: string }) {
       <Card className="flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
-            {r.id}
+            {ref(r)}
             <span className="scale-90">
               <KindPill kind={r.kind} />
             </span>
@@ -179,9 +179,9 @@ export function ReportCaseScreen({ id }: { id: string }) {
             options={[
               { value: "", label: "Unassigned" },
               // Only super admins can hand a case to someone else.
-              ...MODERATORS.filter((m) => CURRENT_ADMIN.superAdmin || m.id === ME_ID || m.id === r.assigneeId).map((m, i) => ({
+              ...mods.list.filter((m) => mods.isOwner || m.id === mods.meId || m.id === r.assigneeId).map((m, i) => ({
                 value: m.id,
-                label: m.id === ME_ID ? `${m.name} (you)` : m.name,
+                label: m.id === mods.meId ? `${m.name} (you)` : m.name,
                 description: m.role,
                 divider: i === 0,
                 icon: <Avatar name={m.name} src={m.avatarUrl} className="size-7" />,

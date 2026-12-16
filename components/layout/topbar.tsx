@@ -3,6 +3,7 @@
 import { Bell, ChevronDown, Menu, MessageCircle } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { GlobalSearch } from '@/features/account/components/global-search';
 import { ProfileDialog } from '@/features/account/components/profile-dialog';
 import { useAccountSummary } from '@/features/account/hooks/use-account';
 import { useCurrentAdmin } from '@/features/auth/hooks/use-auth';
@@ -12,7 +13,6 @@ import { useNotifications } from '@/features/notifications/hooks/use-notificatio
 import { cn } from '@/lib/cn';
 import { useUiStore } from '@/stores/ui-store';
 import { Avatar } from '@/components/ui/avatar';
-import { SearchInput } from '@/components/ui/search-input';
 
 export function Topbar() {
   const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
@@ -42,14 +42,7 @@ export function Topbar() {
         <Menu className="size-5" />
       </button>
 
-      <SearchInput
-        aria-label="Search in DANG"
-        placeholder="Search in DANG"
-        wrapperClassName="w-full max-w-[350px]"
-        trailing={
-          <kbd className="rounded bg-gray-100 px-2 py-1 font-sans text-[11px] text-ink-muted">CTRL + /</kbd>
-        }
-      />
+      <GlobalSearch />
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
         <Link

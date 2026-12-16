@@ -1,4 +1,4 @@
-import { BookOpenText, CalendarCheck, MessageSquare, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { BookOpenText, CalendarCheck, FileText, MessageSquare, UserRoundPlus, UsersRound, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +12,7 @@ const KIND: Record<ActivityKind, { icon: LucideIcon; tint: string }> = {
   discussion: { icon: MessageSquare, tint: "bg-emerald-50 text-emerald-600" },
   members: { icon: UserRoundPlus, tint: "bg-red-50 text-red-500" },
   event: { icon: CalendarCheck, tint: "bg-amber-50 text-amber-500" },
+  content: { icon: FileText, tint: "bg-purple-50 text-purple-600" },
 };
 
 export function RecentActivities({ activities }: { activities: Activity[] | undefined }) {
@@ -21,7 +22,9 @@ export function RecentActivities({ activities }: { activities: Activity[] | unde
       <ol className="relative min-h-0 flex-1 overflow-y-auto px-4 py-2">
         {!activities
           ? Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="my-3 h-10" />)
-          : activities.map((a, i) => {
+          : activities.length === 0
+            ? <li className="py-10 text-center text-xs text-ink-subtle">Nothing in the last 7 days.</li>
+            : activities.map((a, i) => {
               const { icon: Icon, tint } = KIND[a.kind];
               return (
                 <li key={a.id} className="relative flex gap-3 py-3">
@@ -55,15 +58,24 @@ export function ActiveSpaces({ spaces }: { spaces: ActiveSpace[] | undefined }) 
       <ul className="flex min-h-0 flex-1 flex-col justify-around overflow-y-auto px-4 py-5">
         {!spaces
           ? Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-10" />)
-          : spaces.map((space, i) => (
+          : spaces.length === 0
+            ? <li className="text-center text-xs text-ink-subtle">No space activity in this period.</li>
+            : spaces.map((space, i) => (
               <li key={space.id} className="flex items-center gap-3">
-                <Image
-                  src={space.coverUrl}
-                  alt=""
-                  width={36}
-                  height={36}
-                  className="size-9 shrink-0 rounded-md object-cover"
-                />
+                {space.coverUrl ? (
+                  <Image
+                    src={space.coverUrl}
+                    alt=""
+                    width={36}
+                    height={36}
+                    unoptimized={!space.coverUrl.startsWith("/")}
+                    className="size-9 shrink-0 rounded-md object-cover"
+                  />
+                ) : (
+                  <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-500">
+                    <UsersRound className="size-4" />
+                  </span>
+                )}
                 <div className="w-28 shrink-0">
                   <p className="truncate text-[13px] font-medium">{space.name}</p>
                   <p className="text-xs text-ink-subtle">{formatCount(space.members)} members</p>

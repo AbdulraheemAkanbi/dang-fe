@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { formatCompactMoney, formatNumber } from "@/lib/format";
-import type { Kpi, KpiTone } from "../types";
+import type { GrowthPoint, Kpi, KpiId, KpiTone } from "../types";
 
 const TONES: Record<KpiTone, { tile: string; stroke: string }> = {
   blue: { tile: "bg-[#3b6fd8]", stroke: "#3b6fd8" },
@@ -13,7 +13,7 @@ const TONES: Record<KpiTone, { tile: string; stroke: string }> = {
   pink: { tile: "bg-[#d23fa8]", stroke: "#d23fa8" },
 };
 
-const ICONS: Record<string, LucideIcon> = {
+const ICONS: Partial<Record<KpiId, LucideIcon>> = {
   "total-members": CalendarDays,
   "active-members": CalendarDays,
   engagement: UsersRound,
@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
 /** Edge-to-edge filled trend line at the bottom of each KPI card. Decorative. */
 function AreaTrend({ values, color }: { values: readonly number[]; color: string }) {
   const id = useId();
+  if (values.length < 2) return <div aria-hidden className="h-14" />;
   const w = 240;
   const h = 56;
   const min = Math.min(...values);
@@ -55,7 +56,23 @@ function formatKpi(kpi: Kpi): string {
   return kpi.id === "revenue" ? formatCompactMoney(kpi.value, "NGN") : formatNumber(kpi.value);
 }
 
-export function KpiCards({ kpis, loading }: { kpis: Kpi[] | undefined; loading: boolean }) {
+/** The month-by-month line behind each card, from the growth chart when the KPI has no trend of its own. */
+const GROWTH_KEY: Partial<Record<KpiId, keyof Omit<GrowthPoint, "label">>> = {
+  "total-members": "total",
+  "new-members": "signups",
+  "active-members": "active",
+  engagement: "engagements",
+  revenue: "revenue",
+};
+
+function trendOf(kpi: Kpi, growth: GrowthPoint[] | undefined): number[] {
+  if (kpi.trend.length > 1) return kpi.trend;
+  const key = GROWTH_KEY[kpi.id];
+  const month = new Date().getUTCMonth();
+  return key && growth ? growth.slice(0, month + 1).map((p) => p[key]) : [];
+}
+
+export function KpiCards({ kpis, growth, loading }: { kpis: Kpi[] | undefined; growth?: GrowthPoint[]; loading: boolean }) {
   if (loading || !kpis)
     return (
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -91,7 +108,7 @@ export function KpiCards({ kpis, loading }: { kpis: Kpi[] | undefined; loading: 
                 {kpi.changePercent}%
               </span>
             </div>
-            <AreaTrend values={kpi.trend} color={tone.stroke} />
+            <AreaTrend values={trendOf(kpi, growth)} color={tone.stroke} />
           </Card>
         );
       })}

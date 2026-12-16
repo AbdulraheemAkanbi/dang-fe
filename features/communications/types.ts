@@ -1,24 +1,24 @@
-import type { PlanId } from "@/features/members/types";
 
 /* ---------------- Announcements ---------------- */
 
-export type Channel = "push" | "in_app" | "email";
-export type AnnouncementStatus = "sent" | "scheduled" | "draft";
-export type Tier = "baby" | "boss" | "leader";
+/** The API sends push and in-app only. */
+export type Channel = "push" | "in_app";
+export type AnnouncementStatus = "sent" | "scheduled" | "draft" | "sending" | "failed";
+export type Tier = "baby" | "boss" | "leader" | "inner_circle";
 
-export type Audience = { kind: "all" } | { kind: "tiers"; tiers: Tier[] } | { kind: "space"; spaceId: string };
+export type Audience = { kind: "all" } | { kind: "tiers"; tiers: Tier[] } | { kind: "space"; spaceId: string; spaceName?: string };
 
 export interface OpenTarget {
   id: string;
-  group: "Dang Lifestyle" | "Spaces" | "Events" | "Courses" | "Link";
+  group: "Spaces" | "Events" | "Courses" | "Link";
   label: string;
   detail: string;
-  /** Only for pasted links. */
-  url?: string;
+  /** What is sent as `deepLink`. */
+  link: string;
 }
 
 export interface AnnouncementImage {
-  /** Data URL in mock mode, CDN URL from the API. */
+  /** Data URL for a new pick, CDN URL from the API. */
   url: string;
   name: string;
   width: number;
@@ -29,23 +29,36 @@ export interface AnnouncementImage {
 /** IANA zone the schedule is read in, or "local" for each member's own time. */
 export type ScheduleZone = string;
 
+export interface SendBatch {
+  zone: string;
+  at: string;
+  members: number;
+  status: string;
+}
+
 export interface Announcement {
   id: string;
   title: string;
   message: string;
   channels: Channel[];
   audience: Audience;
+  /** "link" when a deep link is set, else null (home screen). */
   opensId: string | null;
-  /** Pasted link target, when `opensId` is "link". */
+  /** The deep link. */
   opensUrl?: string;
   image?: AnnouncementImage;
-  /** Zone the scheduled time was picked in. */
+  /** Zone the scheduled time was picked in, or "local". */
   timezone?: ScheduleZone;
+  /** For "local": the wall date and time in each member's zone. */
+  localDate?: string;
+  localTime?: string;
   status: AnnouncementStatus;
   /** Sent time, or scheduled time. */
   at?: string;
   reached?: number;
   opened?: number;
+  failed?: number;
+  batches?: SendBatch[];
   updatedAt: string;
 }
 
@@ -58,14 +71,17 @@ export interface AnnouncementInput {
   opensUrl?: string;
   image?: AnnouncementImage;
   timezone?: ScheduleZone;
+  /** Wall clock picked in the form, for LOCAL schedules. */
+  localDate?: string;
+  localTime?: string;
   /** "now" sends, ISO schedules, null saves a draft. */
   when: "now" | string | null;
 }
 
 export interface AnnouncementFilters {
   search: string;
-  status: AnnouncementStatus | "all";
-  audience: Tier | "space" | "all";
+  status: "sent" | "scheduled" | "draft" | "all";
+  audience: "all" | "tiers" | "space";
   channel: Channel | "all";
   page: number;
   pageSize: number;
@@ -78,6 +94,11 @@ export interface AnnouncementList {
   totalItems: number;
   totalPages: number;
   statusCounts: Record<AnnouncementStatus | "all", number>;
+}
+
+export interface AudienceReach {
+  total: number;
+  zones: { zone: string; members: number }[];
 }
 
 export interface CommsStats {
@@ -96,36 +117,57 @@ export interface CommsStats {
 export type TicketStatus = "open" | "waiting" | "resolved";
 export type TicketPriority = "high" | "normal" | "low";
 export type TicketScope = "all" | "unassigned" | "mine" | "resolved";
+/** How a closed ticket ended: fixed, or closed without a fix. */
+export type TicketOutcome = "fixed" | "not_fixed";
 
-export interface TicketMember {
+/** A staff member tickets can be assigned to (`/admin/support/assignees`). */
+export interface SupportAgent {
+  id: string;
   name: string;
+  short: string;
   avatarUrl?: string;
-  plan: PlanId;
-  memberId?: string;
+  role: string;
+  openTickets?: number;
+}
+
+/** The member card and account snapshot. Fields the API leaves out stay undefined. */
+export interface TicketMember {
+  id?: string;
+  name: string;
+  handle?: string;
+  avatarUrl?: string;
+  planLabel: string;
+  memberCode?: string;
   email: string;
-  phone: string;
-  location: string;
-  streakDays: number;
-  since: string;
-  membership: "active" | "lapsed";
-  lastPayment: { ok: boolean; at: string };
-  renewsAt: string;
-  previousTickets: number;
+  phone?: string;
+  location?: string;
+  streakDays?: number;
+  since?: string;
+  membership?: "active" | "lapsed";
+  planPrice?: string;
+  /** Admins only. */
+  lastPayment?: { ok: boolean; at: string; amount?: number };
+  renewsAt?: string;
+  previousTickets?: number;
 }
 
 export interface Attachment {
   id: string;
   name: string;
   sizeKb: number;
-  /** Object/data URL when one exists; mock attachments have none. */
+  /** Object URL for a file picked here; server files are fetched as a 15-minute link. */
   url?: string;
+  contentType?: string;
+  /** A file picked here, not uploaded yet. */
+  file?: File;
 }
 
 export interface TicketMessage {
   id: string;
   from: "member" | "admin";
-  /** Admin id for admin messages. */
   authorId?: string;
+  authorName?: string;
+  authorAvatar?: string;
   body: string;
   at: string;
   internal?: boolean;
@@ -134,13 +176,20 @@ export interface TicketMessage {
 
 export interface Ticket {
   id: string;
+  /** TKT-2041. */
+  code: string;
   subject: string;
+  preview: string;
   categoryId: string;
+  categoryName: string;
   priority: TicketPriority;
   status: TicketStatus;
+  outcome?: TicketOutcome;
+  overdue: boolean;
   assigneeId: string | null;
+  assignee: SupportAgent | null;
   member: TicketMember;
-  source: "Help Centre" | "In-app chat" | "Email";
+  source: string;
   createdAt: string;
   updatedAt: string;
   firstReplyMinutes: number | null;
@@ -153,6 +202,7 @@ export interface TicketFilters {
   categoryId: string;
   priority: TicketPriority | "all";
   assigneeId: string;
+  overdue: boolean;
   page: number;
   pageSize: number;
 }
@@ -179,6 +229,12 @@ export interface SupportStats {
   fasterByMinutes: number;
   resolvedThisWeek: number;
   resolvedChange: number;
+}
+
+export interface SavedReply {
+  id: string;
+  title: string;
+  body: string;
 }
 
 /* ---------------- Help Centre ---------------- */

@@ -7,15 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { moderationService } from "../api/moderation.service";
-import { PROMISE_HOURS, REJECT_REASON_LABEL } from "../data/anonymous";
-import { moderator } from "../data/mock";
-import { useAnonPost } from "../hooks/use-moderation";
+import { moderationService } from "@/services/moderation.service";
+import { useAnonPost, useModerators } from "../hooks/use-moderation";
 import type { AnonMark } from "../types";
 import { useAnonActions } from "./anon-dialogs";
 import { AnonFlagTag } from "./anon-screen";
 import { BackLink } from "./report-case";
 import { timeAgo } from "./shared";
+import { PROMISE_HOURS, ref, REJECT_REASON_LABEL } from "../data/labels";
 
 const BACK = { href: "/community/moderation/anonymous", label: "Anonymous queue" };
 
@@ -49,6 +48,7 @@ export function AnonReviewScreen({ id }: { id: string }) {
   const router = useRouter();
   const { data: p, isPending, isError } = useAnonPost(id);
   const actions = useAnonActions();
+  const mods = useModerators();
 
   if (isError)
     return (
@@ -97,7 +97,7 @@ export function AnonReviewScreen({ id }: { id: string }) {
 
       <div>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-heading text-[30px] font-medium">{p.id}</h1>
+          <h1 className="font-heading text-[30px] font-medium">{ref(p)}</h1>
           {p.flag && <AnonFlagTag flag={p.flag} />}
         </div>
         <p className="mt-1 text-sm text-ink-muted">
@@ -110,7 +110,7 @@ export function AnonReviewScreen({ id }: { id: string }) {
         <div className={cn("flex items-center gap-3 rounded-xl px-4 py-3 text-sm", p.status === "approved" ? "bg-success-soft text-success" : "bg-danger-soft text-danger")}>
           {p.status === "approved" ? <CircleCheck className="size-4 shrink-0" aria-hidden /> : <Trash2 className="size-4 shrink-0" aria-hidden />}
           <span>
-            {p.status === "approved" ? "Approved and live" : "Rejected"} {p.decidedAt && timeAgo(p.decidedAt, now).toLowerCase()} by {moderator(p.decidedById)?.short === "You" ? "you" : (moderator(p.decidedById)?.short ?? "a moderator")}
+            {p.status === "approved" ? "Approved and live" : "Rejected"} {p.decidedAt && timeAgo(p.decidedAt, now).toLowerCase()} by {mods.find(p.decidedById)?.short === "You" ? "you" : (mods.find(p.decidedById)?.short ?? "a moderator")}
             {p.rejectReason && `. She was told: ${REJECT_REASON_LABEL[p.rejectReason]}.`}
           </span>
         </div>

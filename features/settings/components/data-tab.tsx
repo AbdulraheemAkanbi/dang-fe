@@ -17,13 +17,14 @@ import { cn } from "@/lib/cn";
 import { zonedTimeToIso } from "@/lib/timezone";
 import { errorMessage, type DataExport, type ErasureRequest, type ExportSection } from "@/services";
 import { useToastStore } from "@/stores/toast-store";
-import { useCompleteErasure, useErasurePreview, useErasureRequests, useExports, useMemberExport, useStartExport } from "../hooks/use-settings";
+import { useCompleteErasure, useErasurePreview, useErasureRequests, useExportEstimate, useExports, useMemberExport, useStartExport } from "../hooks/use-settings";
+import { ImportCard } from "./import-card";
 import { dateLong, LoadError, Segmented, SettingRow, SettingsCard, shortName } from "./shared";
 
 const PARTS: ReadonlyArray<{ id: ExportSection; label: string; summary: string }> = [
-  { id: "members", label: "Members", summary: "members" },
+  { id: "profiles", label: "Members", summary: "members" },
   { id: "posts", label: "Posts and replies", summary: "posts" },
-  { id: "events", label: "Events", summary: "events" },
+  { id: "engagement", label: "Engagement", summary: "likes, RSVPs and attendance" },
   { id: "payments", label: "Payments", summary: "payments" },
 ];
 
@@ -114,14 +115,17 @@ function ExportCard() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [confirming, setConfirming] = useState(false);
+  /** Dates for the estimate, worked out when the dialog opens (render never reads the clock). */
+  const [dates, setDates] = useState<{ from?: string; to?: string }>({});
 
   const picked = PARTS.filter((p) => parts.has(p.id));
   const rangeLabel = range === "custom" ? (from && to ? `${dateLong(from)} to ${dateLong(to)}` : "Pick dates") : (RANGES.find((r) => r.value === range)?.label ?? "");
   const customOk = range !== "custom" || Boolean(from && to && from <= to);
   const latest = exports.data?.[0];
+  const estimate = useExportEstimate({ sections: picked.map((p) => p.id), ...dates }, confirming);
 
   return (
-    <SettingsCard title="Export everything" description="Members, posts and replies, events and payment history. Yours to take at any time, no ticket and nobody to ask.">
+    <SettingsCard title="Export everything" description="Members, posts and replies, engagement and payment history. Yours to take at any time, no ticket and nobody to ask.">
       <SettingRow label="What to include" hint="All four are on by default">
         <div className="flex flex-wrap gap-2" role="group" aria-label="What to include">
           {PARTS.map((p) => {
@@ -173,7 +177,10 @@ function ExportCard() {
           )}
           <p className="text-xs text-ink-subtle">Exports are listed in the audit log with who ran them.</p>
         </div>
-        <Button variant="dark" size="lg" disabled={picked.length === 0 || !customOk} leftIcon={<Download className="size-4" aria-hidden />} onClick={() => setConfirming(true)}>
+        <Button variant="dark" size="lg" disabled={picked.length === 0 || !customOk} leftIcon={<Download className="size-4" aria-hidden />} onClick={() => {
+            setDates(rangeDates(range, from, to));
+            setConfirming(true);
+          }}>
           Export now
         </Button>
       </div>
@@ -205,6 +212,13 @@ function ExportCard() {
             ["Includes", picked.map((p) => p.summary).join(", ").replace(/^./, (c) => c.toUpperCase())],
             ["Format", format.toUpperCase()],
             ["Range", rangeLabel],
+            ...(estimate.data
+              ? [
+                  ["Members", estimate.data.members.toLocaleString("en-NG")],
+                  ["Rows", picked.map((p) => `${(estimate.data.rows[p.id] ?? 0).toLocaleString("en-NG")} ${p.summary.split(",")[0]}`).join(", ")],
+                  ...(estimate.data.sizeLabel ? [["Size", estimate.data.sizeLabel]] : []),
+                ]
+              : [["Size", estimate.isPending ? "Working it out…" : "Unknown"]]),
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between gap-4">
               <dt className="text-ink-muted">{k}</dt>
@@ -396,13 +410,7 @@ export function DataTab() {
     <div className="space-y-6">
       <ExportCard />
       <DeletionRequestsCard />
-      <SettingsCard title="Bringing people in" description="Members already on the old list, moved over in one go.">
-        <SettingRow label="Import members" hint="Not available yet: the API has no import endpoint">
-          <Button variant="outline" disabled>
-            Start an import
-          </Button>
-        </SettingRow>
-      </SettingsCard>
+      <ImportCard />
     </div>
   );
 }

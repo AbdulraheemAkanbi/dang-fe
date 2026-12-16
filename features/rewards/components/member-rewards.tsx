@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownUp, Check } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
@@ -10,11 +10,24 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableFooter } from "@/components/ui/table-footer";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
-import { useMemberRewards } from "../hooks/use-rewards";
-import type { MemberRewards, PointsHistoryItem } from "../types";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { errorMessage } from "@/services/core/api-error";
+import { useMemberHistory, useMemberRewards, useMilestones } from "../hooks/use-rewards";
+import type { HistorySource, MemberRewards, PointsHistoryItem } from "../types";
 import { BadgeArt, TINT } from "./shared";
 
-const STEPS = [7, 14, 30, 60, 90];
+/** Used until the streak milestones load (or if none are set). */
+const DEFAULT_STEPS = [7, 14, 30, 60, 90];
+const SOURCE_LABEL: Record<HistorySource, string> = {
+  action: "Points Rule",
+  challenge: "Challenge",
+  badge: "Badge",
+  streak: "Streak",
+  adjustment: "Adjustment",
+  reversal: "Reversal",
+  daily_tasks: "Today's three",
+  purchase: "Purchase",
+};
 const BAR_COLOURS = ["#3d5bdc", "#e0b23a", "#5ab8f0", "#7ee34a"];
 
 function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
@@ -30,6 +43,8 @@ function Section({ title, children, action }: { title: string; children: React.R
 }
 
 function StreakProgress({ streak }: { streak: number }) {
+  const milestones = useMilestones().data?.filter((m) => m.active).map((m) => m.days);
+  const STEPS = milestones?.length ? milestones.slice(0, 6) : DEFAULT_STEPS;
   const current = STEPS.findIndex((s) => streak < s);
   const next = current === -1 ? null : STEPS[current]!;
   return (
@@ -69,26 +84,32 @@ function StreakProgress({ streak }: { streak: number }) {
   );
 }
 
-function History({ rows }: { rows: PointsHistoryItem[] }) {
+function History({ memberId }: { memberId: string }) {
   const [q, setQ] = useState("");
+  const search = useDebouncedValue(q);
+  const [source, setSource] = useState<HistorySource | undefined>();
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<10 | 20 | 50>(10);
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return rows
-      .filter((r) => !s || r.activity.toLowerCase().includes(s) || r.context.toLowerCase().includes(s) || r.source.toLowerCase().includes(s))
-      .sort((a, b) => (sort === "newest" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
-  }, [rows, q, sort]);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const current = Math.min(page, totalPages);
+  const { data, isLoading, isError, error } = useMemberHistory(memberId, { page, pageSize, search, source });
+  // The API returns newest first; Oldest reverses the page.
+  const rows = sort === "newest" ? (data?.items ?? []) : [...(data?.items ?? [])].reverse();
   const columns: DataTableColumn<PointsHistoryItem>[] = [
     { id: "date", header: "Date", cell: (r) => <span className="whitespace-nowrap text-ink">{new Date(r.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span> },
     { id: "activity", header: "Activity", cell: (r) => <span className="text-ink">{r.activity}</span> },
     { id: "context", header: "Challenge / context", cell: (r) => r.context },
-    { id: "balance", header: "Balance", cell: (r) => formatNumber(r.balance) },
-    { id: "source", header: "Source", cell: (r) => r.source },
-    { id: "points", header: "Points", cell: (r) => <span className="whitespace-nowrap font-medium text-success">+{r.points} pts</span> },
+    { id: "balance", header: "Balance", cell: (r) => (r.balance === null ? "—" : formatNumber(r.balance)) },
+    { id: "source", header: "Source", cell: (r) => SOURCE_LABEL[r.source] },
+    {
+      id: "points",
+      header: "Points",
+      cell: (r) => (
+        <span className={cn("whitespace-nowrap font-medium", r.points < 0 ? "text-danger" : "text-success")}>
+          {r.points > 0 ? "+" : ""}
+          {formatNumber(r.points)} pts
+        </span>
+      ),
+    },
   ];
   return (
     <Section
@@ -96,6 +117,15 @@ function History({ rows }: { rows: PointsHistoryItem[] }) {
       action={
         <>
           <SearchInput aria-label="Search points history" placeholder="Search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} wrapperClassName="w-full sm:w-64" />
+          <DropdownMenu
+            label="Filter by source"
+            triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm hover:bg-surface-page"
+            trigger={<>{source ? SOURCE_LABEL[source] : "All sources"}</>}
+            items={[
+              { id: "all", label: "All sources", onSelect: () => (setSource(undefined), setPage(1)) },
+              ...(Object.keys(SOURCE_LABEL) as HistorySource[]).map((k, i) => ({ id: k, label: SOURCE_LABEL[k], divider: i === 0, onSelect: () => (setSource(k), setPage(1)) })),
+            ]}
+          />
           <DropdownMenu
             label="Sort history"
             triggerClassName="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm hover:bg-surface-page"
@@ -112,17 +142,17 @@ function History({ rows }: { rows: PointsHistoryItem[] }) {
         </>
       }
     >
-      <DataTable columns={columns} rows={filtered.slice((current - 1) * pageSize, current * pageSize)} getRowId={(r) => r.id} emptyState="No points activity yet." />
-      {filtered.length > 0 && (
+      <DataTable columns={columns} rows={rows} getRowId={(r) => r.id} isLoading={isLoading} emptyState={isError ? errorMessage(error) : "No points activity yet."} />
+      {data && data.totalItems > 0 && (
         <div className="border-t border-line px-5 py-4">
-          <TableFooter page={current} totalPages={totalPages} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }} />
+          <TableFooter page={data.page} totalPages={data.totalPages} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }} />
         </div>
       )}
     </Section>
   );
 }
 
-function Body({ r }: { r: MemberRewards }) {
+function Body({ r, memberId }: { r: MemberRewards; memberId: string }) {
   const stats = [
     { label: "Leaderboard Rank", value: r.rank ? `#${r.rank}` : "—", emoji: "👑" },
     { label: "Total Points", value: formatNumber(r.totalPoints), emoji: "🪙" },
@@ -162,6 +192,7 @@ function Body({ r }: { r: MemberRewards }) {
         </Section>
         <Section title="Challenge Participation">
           <ul className="space-y-6 p-5">
+            {r.participation.length === 0 && <li className="py-10 text-center text-sm text-ink-subtle">Hasn’t joined a challenge yet.</li>}
             {r.participation.map((c, i) => (
               <li key={c.id} className="flex items-center gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -179,13 +210,14 @@ function Body({ r }: { r: MemberRewards }) {
           </ul>
         </Section>
       </div>
-      <History rows={r.history} />
+      <History memberId={memberId} />
     </div>
   );
 }
 
 export function MemberRewardsTab({ memberId }: { memberId: string }) {
-  const { data } = useMemberRewards(memberId);
+  const { data, isError, error } = useMemberRewards(memberId);
+  if (isError) return <Card className="p-10 text-center text-sm text-ink-muted">{errorMessage(error)}</Card>;
   if (!data) return <Skeleton className="h-96 rounded-card" />;
-  return <Body r={data} />;
+  return <Body r={data} memberId={memberId} />;
 }

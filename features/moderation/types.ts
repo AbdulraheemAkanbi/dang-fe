@@ -13,6 +13,10 @@ export interface Moderator {
   short: string;
   role: string;
   avatarUrl?: string;
+  /** Open (unresolved) cases, from `GET /admin/moderation/assignees`. */
+  openCases?: number;
+  /** Open crisis signals. */
+  openSignals?: number;
 }
 
 export interface Person {
@@ -52,8 +56,13 @@ export type ReportOutcome = "warned" | "suspended" | "banned" | "removed" | "dis
 
 export interface Report {
   id: string;
+  /** "MOD-0042", shown to people; `id` is what the API paths take. */
+  code?: string;
   kind: ReportKind;
+  /** The screens' grouping of the reason (Threats toggle, colours). */
   reason: ReportReason;
+  /** The reason as the member picked it (Settings › Safety names them). */
+  reasonLabel?: string;
   /** One-line excerpt for the table. */
   excerpt: string;
   /** Case title, e.g. "Harassment in Wealth Building". */
@@ -133,6 +142,8 @@ export type CrisisStatus = "needs_human" | "checked_in" | "closed";
 
 export interface CrisisSignal {
   id: string;
+  /** "SIG-294", shown to people. */
+  code?: string;
   /** "Expressions of hopelessness". */
   signal: string;
   matchedOn: string;
@@ -180,10 +191,12 @@ export type LogAction =
   | "checked_in"
   | "escalate"
   | "approve"
-  | "reject";
+  | "reject"
+  | "close"
+  | "other";
 
 /** Groups in the Action filter. */
-export type LogActionGroup = "warnings" | "suspensions" | "bans" | "removed" | "dismissed" | "unmasks";
+export type LogActionGroup = "warnings" | "suspensions" | "bans" | "removed" | "dismissed" | "reviewed" | "crisis" | "unmasks";
 export type LogRange = "today" | "7d" | "30d" | "quarter" | "all";
 
 export interface LogEntry {
@@ -230,8 +243,12 @@ export interface ReportActionInput {
   why: string;
   /** Message the member reads, or the note for the log when dismissing. */
   message: string;
-  /** Suspension length in hours. */
+  /** Suspension length in hours (24, 168 and 720 are the fixed choices; anything else is custom). */
   hours?: number;
+  /** Report reason id from Settings › Safety; the API refuses anything else. Not used by dismiss. */
+  reasonId?: string;
+  /** Remove content: also give the author a strike. */
+  alsoWarn?: boolean;
 }
 
 export type CrisisActionInput =
@@ -239,6 +256,7 @@ export type CrisisActionInput =
   | { action: "resources" }
   | { action: "checked_in" }
   | { action: "escalate"; why: string; message: string }
+  | { action: "close"; note: string }
   /** `mfaToken` comes from `POST /auth/mfa/verify` just before this call. */
   | { action: "unmask"; why: string; message: string; mfaToken: string };
 
@@ -248,7 +266,7 @@ export type AnonStatus = "waiting" | "approved" | "rejected";
 export type AnonScope = AnonStatus | "flagged";
 /** System marks: "Check this one" (safety language) or "Looks like spam". */
 export type AnonFlag = "check" | "spam";
-export type AnonWait = "any" | "under1h" | "1to3h" | "over3h";
+export type AnonWait = "any" | "under1h" | "1to3h" | "3to6h" | "over6h";
 export type AnonRejectReason = "selling" | "identifies" | "unkind" | "not_anonymous" | "off_topic" | "other";
 
 export interface AnonMark {
@@ -258,10 +276,13 @@ export interface AnonMark {
 }
 
 export interface AnonPost {
-  /** "ANON-0412". */
+  /** The post id the API paths take. */
   id: string;
+  /** "ANON-0412", shown to people. */
+  code?: string;
   text: string;
   space: string;
+  spaceId?: string;
   submittedAt: string;
   status: AnonStatus;
   flag: AnonFlag | null;
@@ -279,9 +300,10 @@ export interface AnonPost {
 export interface AnonFilters {
   scope: AnonScope;
   search: string;
+  /** Space id ("" = every space). */
   space: string;
   wait: AnonWait;
-  flag: AnonFlag | "none" | "all";
+  flag: AnonFlag | "all";
   page: number;
   pageSize: number;
 }
@@ -293,7 +315,10 @@ export interface AnonList {
   totalItems: number;
   totalPages: number;
   scopeCounts: Record<AnonScope, number>;
+  /** Keyed by space id; "" = every space. */
   spaceCounts: Record<string, number>;
+  /** Spaces with posts in this tab, for the Space filter. */
+  spaces: { id: string; name: string }[];
   now: number;
 }
 

@@ -12,7 +12,7 @@ import { ShareCard } from "./share-card";
 export function LeadersShareScreen({ period }: { period: string }) {
   const [year, month] = period.split("-").map(Number);
   const monthName = new Date(Date.UTC(year!, month! - 1, 15)).toLocaleString("en-US", { month: "long", timeZone: "UTC" });
-  const top = useLeaderboard({ sort: "rank", page: 1, pageSize: 3, search: "" });
+  const top = useLeaderboard({ sort: "rank", period: "month", page: 1, pageSize: 3, search: "" });
   return (
     <main className="flex min-h-dvh items-center justify-center bg-[#1b1022] p-4">
       {top.data ? (

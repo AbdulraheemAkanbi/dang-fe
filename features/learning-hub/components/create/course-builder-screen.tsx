@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button, LinkButton } from "@/components/ui/button";
 import { DecisionDialog } from "@/components/ui/decision-dialog";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
 import { useCourseDraftStore } from "../../hooks/use-course-draft-store";
 import { useSaveCourse } from "../../hooks/use-learning-hub";
@@ -68,17 +69,17 @@ export function CourseBuilderScreen() {
         payload: toCreateCoursePayload(details, "draft", modules),
         id: draftCourseId,
       });
-      store.setDraftCourseId(course.id);
+      store.adoptSaved(course);
       pushToast({
         tone: "success",
         title: "Draft saved",
         description: `“${details.title}” was saved as a draft.`,
       });
-    } catch {
+    } catch (e) {
       pushToast({
         tone: "error",
         title: "Couldn’t save draft",
-        description: "Please try again.",
+        description: errorMessage(e),
       });
     }
   };

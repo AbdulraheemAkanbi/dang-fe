@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, BookOpen, CalendarDays, CreditCard, Mail, MessageCircle, ShieldCheck, ShoppingBag, Smartphone, User, Users, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, CreditCard, MessageCircle, ShieldCheck, ShoppingBag, Smartphone, User, Users, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/cn";
@@ -46,7 +46,7 @@ export function messageTime(iso: string, now: number) {
 
 /* ---------------- Announcements ---------------- */
 
-export const CHANNEL_ICON: Record<Channel, LucideIcon> = { push: Bell, in_app: Smartphone, email: Mail };
+export const CHANNEL_ICON: Record<Channel, LucideIcon> = { push: Bell, in_app: Smartphone };
 
 export function ChannelChips({ channels }: { channels: Channel[] }) {
   if (!channels.length) return <span className="text-ink-subtle">—</span>;
@@ -66,7 +66,7 @@ export function ChannelChips({ channels }: { channels: Channel[] }) {
 
 export function AudienceCell({ audience }: { audience: Audience }) {
   if (audience.kind === "all") return <span className="whitespace-nowrap">All members</span>;
-  if (audience.kind === "space") return <Badge tone="info">Space</Badge>;
+  if (audience.kind === "space") return <Badge tone="info" className="max-w-[160px] truncate">{audience.spaceName ?? "Space"}</Badge>;
   return (
     <span className="flex flex-wrap gap-1">
       {audience.tiers.map((t) => (
@@ -78,10 +78,12 @@ export function AudienceCell({ audience }: { audience: Audience }) {
   );
 }
 
-const ANN_STATUS: Record<AnnouncementStatus, { label: string; tone: "success" | "warning" | "neutral" }> = {
+const ANN_STATUS: Record<AnnouncementStatus, { label: string; tone: "success" | "warning" | "neutral" | "info" | "danger" }> = {
   sent: { label: "Sent", tone: "success" },
   scheduled: { label: "Scheduled", tone: "warning" },
   draft: { label: "Draft", tone: "neutral" },
+  sending: { label: "Sending", tone: "info" },
+  failed: { label: "Failed", tone: "danger" },
 };
 
 export function AnnouncementStatusBadge({ status }: { status: AnnouncementStatus }) {

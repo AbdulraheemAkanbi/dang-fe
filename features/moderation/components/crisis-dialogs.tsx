@@ -8,11 +8,14 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useCrisisResources } from "@/features/settings/hooks/use-settings";
 import { useToastStore } from "@/stores/toast-store";
-import { ME_ID, UNMASK_MIN_JUSTIFICATION, WHY_OPTIONS } from "../data/mock";
-import { useActOnSignal, useAssignSignal } from "../hooks/use-moderation";
+import { useActOnSignal, useAssignSignal, useModerators } from "../hooks/use-moderation";
 import type { CrisisSignal } from "../types";
 import { ActionDialog, FieldLabel, timeAgo } from "./shared";
 import { useUnmaskGate } from "./unmask-gate";
+import { ref, UNMASK_MIN_JUSTIFICATION, WHY_OPTIONS } from "../data/labels";
+
+/** The API refuses a check-in message shorter than this. */
+const CHECKIN_MIN = 20;
 
 const CHECKIN =
   "Hi. Somebody from the DANG team read your post in Confessions and wanted you to know it was heard. You do not have to reply. If you ever want to talk to somebody, here is where you can.";
@@ -23,6 +26,7 @@ export function useCrisisActions() {
   const toast = useToastStore((s) => s.push);
   const act = useActOnSignal();
   const assign = useAssignSignal();
+  const { meId } = useModerators();
   const [open, setOpen] = useState<{ kind: Kind; signal: CrisisSignal; now: number } | null>(null);
   const [message, setMessage] = useState("");
   const [why, setWhy] = useState("");
@@ -53,17 +57,17 @@ export function useCrisisActions() {
   const close = () => setOpen(null);
   const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." });
 
-  const run = (input: Parameters<typeof act.mutate>[0]["input"], onDone: (entryId: string) => void) =>
-    act.mutate({ id: open?.signal.id ?? "", input }, { onSuccess: (r) => { setOpen(null); onDone(r.entry.id); }, onError: fail });
+  const run = (input: Parameters<typeof act.mutate>[0]["input"], onDone: (entryId: string | null) => void) =>
+    act.mutate({ id: open?.signal.id ?? "", input }, { onSuccess: (r) => { setOpen(null); onDone(r.entryId); }, onError: fail });
 
   const markCheckedIn = (s: CrisisSignal) =>
     act.mutate(
       { id: s.id, input: { action: "checked_in" } },
-      { onSuccess: () => toast({ tone: "success", title: "Marked as checked in", description: `${s.id} · recorded against your name` }), onError: fail }
+      { onSuccess: () => toast({ tone: "success", title: "Marked as checked in", description: `${ref(s)} · recorded against your name` }), onError: fail }
     );
 
   const assignToMe = (s: CrisisSignal) =>
-    assign.mutate({ id: s.id, assigneeId: ME_ID }, { onSuccess: () => toast({ tone: "success", title: "Assigned to you", description: s.id }), onError: fail });
+    assign.mutate({ id: s.id, assigneeId: meId }, { onSuccess: () => toast({ tone: "success", title: "Assigned to you", description: ref(s) }), onError: fail });
 
   const s = open?.signal;
   const common = { loading: act.isPending, onCancel: close };
@@ -78,16 +82,17 @@ export function useCrisisActions() {
         description="She stays anonymous. This arrives as a private message from the DANG team, and nothing in it says she was flagged."
         confirmLabel="Send it"
         confirmVariant="primary"
-        confirmDisabled={!message.trim()}
+        confirmDisabled={message.trim().length < CHECKIN_MIN}
         onConfirm={() =>
           run({ action: "checkin", message: message.trim(), attachResources: attach }, () =>
-            toast({ tone: "success", title: "Check-in sent", description: `${s?.id} · ${attach ? "with support resources" : "message only"}` })
+            toast({ tone: "success", title: "Check-in sent", description: `${s ? ref(s) : ""} · ${attach ? "with support resources" : "message only"}` })
           )
         }
       >
         <div>
           <FieldLabel htmlFor="crisis-message">Message</FieldLabel>
           <Textarea id="crisis-message" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} />
+          {message.trim().length > 0 && message.trim().length < CHECKIN_MIN && <p className="mt-1 text-xs text-ink-subtle">At least {CHECKIN_MIN} characters, so it reads as a real message.</p>}
         </div>
         <div>
           <p className="mb-1.5 text-[13px] font-medium text-ink">Attach support resources</p>
@@ -108,7 +113,7 @@ export function useCrisisActions() {
         description="A short private message with the list of places she can talk to somebody. No mention of the post, the flag, or this screen."
         confirmLabel="Send the resources"
         confirmVariant="primary"
-        onConfirm={() => run({ action: "resources" }, () => toast({ tone: "success", title: "Resources sent", description: `${s?.id} · sent privately` }))}
+        onConfirm={() => run({ action: "resources" }, () => toast({ tone: "success", title: "Resources sent", description: `${s ? ref(s) : ""} · sent privately` }))}
       >
         <div className="rounded-lg bg-surface-page p-4">
           <p className="text-xs text-ink-subtle">What she receives</p>
@@ -132,12 +137,12 @@ export function useCrisisActions() {
         {...common}
         open={open?.kind === "escalate"}
         action="escalate"
-        title="Escalate to Ifedayo"
+        title="Escalate to the Owner"
         description="She gets this immediately, on her phone, with a link straight to the signal. Use it for anything you should not be deciding on your own."
         confirmLabel="Escalate now"
         confirmDisabled={!message.trim()}
         onConfirm={() =>
-          run({ action: "escalate", why, message: message.trim() }, () => toast({ tone: "success", title: "Escalated to Ifedayo", description: `${s?.id} · she has been notified` }))
+          run({ action: "escalate", why, message: message.trim() }, () => toast({ tone: "success", title: "Escalated to the Owner", description: `${s ? ref(s) : ""} · she has been notified` }))
         }
       >
         <div>
@@ -164,9 +169,9 @@ export function useCrisisActions() {
         onConfirm={() =>
           gate.run((mfaToken) =>
             run({ action: "unmask", why, message: message.trim(), mfaToken }, (entryId) => {
-              toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${s?.id}, written to the action log` });
+              toast({ tone: "error", icon: LockOpen, title: "Unmask recorded", description: `${s ? ref(s) : ""}, written to the action log` });
               // "Open the record": the permanent log entry, which is where the identity lookup is recorded.
-              router.push(`/community/moderation/log?entry=${entryId}`);
+              router.push(entryId ? `/community/moderation/log?entry=${encodeURIComponent(entryId)}` : "/community/moderation/log");
             })
           )
         }

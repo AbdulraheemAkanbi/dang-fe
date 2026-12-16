@@ -14,24 +14,17 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { zonedTimeToIso } from "@/lib/timezone";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { MEETING_CATEGORIES } from "../data/mock";
 import { useCreateMeeting, useMeetingById, useUpdateMeeting } from "../hooks/use-inner-circle";
-import type { Meeting, MeetingFormat } from "../types";
+import type { Meeting, MeetingInput } from "../types";
 
 const TZ = "Africa/Lagos";
-const FORMATS: { value: MeetingFormat; label: string }[] = [
-  { value: "video", label: "Video session" },
-  { value: "audio", label: "Audio only" },
-  { value: "in_person", label: "In person" },
-];
 
 const makeSchema = (editing: boolean) => z
   .object({
     title: z.string().trim().min(3, "Add a title (at least 3 characters)").max(80, "Keep the title under 80 characters"),
-    category: z.string().min(1, "Choose a category"),
     description: z.string(),
-    format: z.string().min(1, "Choose a format"),
     notifyOn: z.boolean(),
     reminder: z.boolean(),
     recordOn: z.boolean(),
@@ -50,16 +43,14 @@ const makeSchema = (editing: boolean) => z
 type Values = z.infer<ReturnType<typeof makeSchema>>;
 
 const STEPS: { title: string; fields: FieldPath<Values>[] }[] = [
-  { title: "Meeting Details", fields: ["title", "category", "description", "format", "publish"] },
+  { title: "Meeting Details", fields: ["title", "description", "publish"] },
   { title: "Date & Time", fields: ["date", "start", "end"] },
   { title: "Review", fields: [] },
 ];
 
 const DEFAULTS: Values = {
   title: "",
-  category: "",
   description: "",
-  format: "",
   notifyOn: true,
   reminder: true,
   recordOn: true,
@@ -84,14 +75,12 @@ const lagosTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { h
 
 const fromMeeting = (m: Meeting): Values => ({
   title: m.title,
-  category: m.category,
   description: m.description,
-  format: m.format,
-  notifyOn: m.notify,
-  reminder: m.notify,
+  notifyOn: true,
+  reminder: true,
   recordOn: m.record,
   record: m.record,
-  publish: m.published ? "published" : "draft",
+  publish: m.status === "draft" ? "draft" : "published",
   date: lagosDate(m.startsAt),
   start: lagosTime(m.startsAt),
   end: lagosTime(m.endsAt),
@@ -128,41 +117,44 @@ function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) 
 
   const submit = handleSubmit(
     (values) => {
-      const input = {
+      const publish = values.publish === "published";
+      const input: MeetingInput = {
         title: values.title.trim(),
-        category: values.category,
         description: values.description,
-        format: values.format as MeetingFormat,
         startsAt: zonedTimeToIso(values.date, values.start, TZ),
         endsAt: zonedTimeToIso(values.date, values.end, TZ),
-        notify: values.notifyOn && values.reminder,
         record: values.recordOn && values.record,
-        published: values.publish === "published",
+        publish,
+        notifyMembers: publish && values.notifyOn && values.reminder,
       };
-      if (meeting)
+      if (meeting) {
+        // Publishing is its own action; a live session keeps its start.
+        const edit: Partial<MeetingInput> = { title: input.title, description: input.description, endsAt: input.endsAt, record: input.record };
+        if (meeting.status !== "live") edit.startsAt = input.startsAt;
         return update.mutate(
-          { id: meeting.id, input },
+          { id: meeting.id, input: edit },
           {
             onSuccess: () => {
-              toast({ tone: "success", title: "Meeting updated", description: values.notifyOn ? "Members who set a reminder are told about the change." : undefined });
+              toast({ tone: "success", title: "Meeting updated" });
               onClose();
             },
-            onError: () => toast({ tone: "error", title: "Couldn’t save the meeting", description: "Please try again." }),
+            onError: (e) => toast({ tone: "error", title: "Couldn’t save the meeting", description: errorMessage(e) }),
           }
         );
+      }
       create.mutate(input, {
         onSuccess: () => {
           toast({
             tone: "success",
             title: values.publish === "published" ? "Meeting scheduled" : "Meeting saved as draft",
             description:
-              values.publish === "published" && values.notifyOn && values.reminder
-                ? "Inner Circle members will get a reminder before it starts."
+              input.notifyMembers
+                ? "Every Inner Circle member has been told about it."
                 : undefined,
           });
           onClose();
         },
-        onError: () => toast({ tone: "error", title: "Couldn’t create the meeting", description: "Please try again." }),
+        onError: (e) => toast({ tone: "error", title: "Couldn’t create the meeting", description: errorMessage(e) }),
       });
     },
     // Jump back to the first step with a problem.
@@ -196,11 +188,6 @@ function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) 
             <FormField label="Title" required error={errors.title?.message}>
               {(f) => <input {...native(f)} className={soft} {...register("title")} />}
             </FormField>
-            <FormField label="Session Category" required error={errors.category?.message}>
-              {(f) => (
-                <Select {...f} className="h-12 bg-surface-page" placeholder="Select" options={MEETING_CATEGORIES.map((c) => ({ value: c, label: c }))} {...register("category")} />
-              )}
-            </FormField>
             <div className="space-y-2">
               <p className="text-[13px] font-medium">Event Description</p>
               <Controller
@@ -211,21 +198,19 @@ function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) 
                 )}
               />
             </div>
-            <FormField label="Format" required error={errors.format?.message}>
-              {(f) => <Select {...f} className="h-12 bg-surface-page" placeholder="Select" options={FORMATS} {...register("format")} />}
-            </FormField>
-
             <div className="space-y-4 pt-2">
               <h4 className="text-lg font-medium">Additional Settings</h4>
-              <ToggleBlock
-                title="Notification Settings"
-                on={v.notifyOn ?? true}
-                onToggle={(on) => setValue("notifyOn", on)}
-                checked={v.reminder ?? true}
-                onCheck={(c) => setValue("reminder", c)}
-                label="Send Reminder to all Inner Circle Members"
-                hint="Members will receive a notification before the session."
-              />
+              {!editing && (
+                <ToggleBlock
+                  title="Notification Settings"
+                  on={v.notifyOn ?? true}
+                  onToggle={(on) => setValue("notifyOn", on)}
+                  checked={v.reminder ?? true}
+                  onCheck={(c) => setValue("reminder", c)}
+                  label="Tell all Inner Circle members"
+                  hint="Every member gets a notification when it is published."
+                />
+              )}
               <ToggleBlock
                 title="Allow Recording"
                 on={v.recordOn ?? true}
@@ -235,6 +220,7 @@ function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) 
                 label="Record this session"
                 hint="Recording will be shared with members after this session"
               />
+              {!editing && (
               <FormField label="Publish Status">
                 {(f) => (
                   <Select
@@ -248,6 +234,7 @@ function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) 
                   />
                 )}
               </FormField>
+              )}
             </div>
           </div>
 
@@ -270,12 +257,10 @@ function Body({ onClose, meeting }: { onClose: () => void; meeting?: Meeting }) 
             <dl className="divide-y divide-line rounded-lg bg-surface-page px-4 text-sm">
               {[
                 ["Title", v.title],
-                ["Category", v.category],
-                ["Format", FORMATS.find((x) => x.value === v.format)?.label],
                 ["When", v.date && v.start && v.end ? `${new Date(`${v.date}T00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric" })} • ${v.start}–${v.end} WAT` : "—"],
-                ["Reminder", v.notifyOn && v.reminder ? "Sent to all Inner Circle members" : "Off"],
+                ["Announcement", v.publish === "published" && v.notifyOn && v.reminder ? "Every Inner Circle member is told" : "None"],
                 ["Recording", v.recordOn && v.record ? "Recorded and shared after" : "Off"],
-                ["Status", v.publish === "published" ? "Published" : "Draft"],
+                ...(editing ? [] : [["Status", v.publish === "published" ? "Published" : "Draft"]]),
                 ["Description", stripHtml(v.description ?? "") || "—"],
               ].map(([k, val]) => (
                 <div key={k} className="flex justify-between gap-6 py-3">

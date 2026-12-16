@@ -11,9 +11,10 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToastStore } from "@/stores/toast-store";
-import { CATEGORY_OPTIONS, CURRENCY_OPTIONS } from "../../data/options";
+import { CURRENCY_OPTIONS, TIER_OPTIONS } from "../../data/options";
 import { useCourseDraftStore } from "../../hooks/use-course-draft-store";
-import { useSaveCourse } from "../../hooks/use-learning-hub";
+import { useCategoryOptions, useSaveCourse } from "../../hooks/use-learning-hub";
+import { errorMessage } from "@/services/core/api-error";
 import {
   COURSE_DETAILS_DEFAULTS,
   COVER_ACCEPTED_TYPES,
@@ -29,10 +30,12 @@ export function CourseDetailsForm() {
     details,
     draftCourseId,
     setDetails,
-    setDraftCourseId,
+    adoptSaved,
     reset: resetDraft,
   } = useCourseDraftStore();
   const saveCourse = useSaveCourse();
+  const categories = useCategoryOptions();
+  const modules = useCourseDraftStore((s) => s.modules);
 
   const {
     register,
@@ -61,20 +64,20 @@ export function CourseDetailsForm() {
     setDetails(values);
     try {
       const course = await saveCourse.mutateAsync({
-        payload: toCreateCoursePayload(values, "draft"),
+        payload: toCreateCoursePayload(values, "draft", modules),
         id: draftCourseId,
       });
-      setDraftCourseId(course.id);
+      adoptSaved(course);
       pushToast({
         tone: "success",
         title: "Draft saved",
         description: `“${values.title}” was saved as a draft.`,
       });
-    } catch {
+    } catch (e) {
       pushToast({
         tone: "error",
         title: "Couldn’t save draft",
-        description: "Please try again.",
+        description: errorMessage(e),
       });
     }
   };
@@ -142,7 +145,7 @@ export function CourseDetailsForm() {
             {({ invalid, ...aria }) => (
               <Select
                 placeholder="Select category"
-                options={CATEGORY_OPTIONS}
+                options={categories}
                 invalid={invalid}
                 {...aria}
                 {...register("category")}
@@ -160,6 +163,19 @@ export function CourseDetailsForm() {
                 {...aria}
                 {...register("estimatedDuration")}
               />
+            )}
+          </FormField>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <FormField label="Who can take it">
+            {({ invalid, ...aria }) => (
+              <Select options={TIER_OPTIONS} invalid={invalid} {...aria} {...register("accessTier")} />
+            )}
+          </FormField>
+          <FormField label="Instructor" error={errors.instructorName?.message}>
+            {({ invalid, ...aria }) => (
+              <Input placeholder="e.g. Amara Okafor" invalid={invalid} {...aria} {...register("instructorName")} />
             )}
           </FormField>
         </div>

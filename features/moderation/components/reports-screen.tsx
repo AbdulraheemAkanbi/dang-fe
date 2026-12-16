@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleCheck, Clock, Eye, Flag, MoreVertical, ShieldAlert, Siren, Trash2, User, UserPlus, X } from "lucide-react";
+import { Select } from "@/components/ui/select";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -17,15 +18,14 @@ import { StatCard } from "@/components/ui/stat-card";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
-import { CURRENT_ADMIN } from "@/config/current-admin";
 import { useToastStore } from "@/stores/toast-store";
-import { KIND_PLURAL, ME_ID, moderator, PRIORITY_LABEL, REASON_LABEL } from "../data/mock";
-import { useAssignReports, useAssignToMe, useBulkReports, useModerationStats, useReports } from "../hooks/use-moderation";
+import { useAssignReports, useAssignToMe, useBulkReports, useModerationStats, useModerators, useReasonOptions, useReports } from "../hooks/use-moderation";
 import type { Priority, ReportFilters, ReportKind, ReportReason, ReportRow, ReportScope } from "../types";
 import { AssignDialog } from "./assign-dialog";
 import { useReportActions } from "./report-dialogs";
 import { ReportedMember } from "./reported-member";
-import { KindIcon, KindPill, PRIORITY_DOT, PriorityBadge, ReportsCount, ReportStatusBadge, timeAgo } from "./shared";
+import { KindIcon, KindPill, PRIORITY_DOT, PriorityBadge, ReportsCount, ReportStatusBadge, timeAgo, FieldLabel } from "./shared";
+import { KIND_PLURAL, PRIORITY_LABEL, REASON_LABEL, ref } from "../data/labels";
 
 const KINDS: ReportKind[] = ["post", "reply", "message", "profile"];
 const REASONS: ReportReason[] = ["harassment", "spam", "impersonation", "privacy", "misinformation", "off_topic", "other"];
@@ -51,7 +51,8 @@ export function ReportsScreen() {
   const assign = useAssignToMe();
   const bulk = useBulkReports();
   const assignTo = useAssignReports();
-  const canAssignOthers = CURRENT_ADMIN.superAdmin;
+  const mods = useModerators();
+  const canAssignOthers = mods.isOwner;
   /** Report ids in the Assign dialog, with the current assignee when it's a single case. */
   const [assigning, setAssigning] = useState<{ ids: string[]; currentId: string | null } | null>(null);
   const [search, setSearch] = useState("");
@@ -60,6 +61,9 @@ export function ReportsScreen() {
   const { data, isPending } = useReports({ ...f, search: debounced });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<"dismissed" | "removed" | null>(null);
+  /** Settings › Safety reason for bulk remove ("" = the one that fits the selection). */
+  const [bulkReason, setBulkReason] = useState("");
+  const reasons = useReasonOptions();
   const rows = data?.items ?? [];
   const now = data?.now ?? 0;
   const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
@@ -80,7 +84,7 @@ export function ReportsScreen() {
     const isProfile = r.kind === "profile";
     return [
       { id: "open", label: "Open the case", icon: icon(Eye), onSelect: () => router.push(`/community/moderation/reports/${r.id}`) },
-      { id: "assign", label: "Assign to me", icon: icon(User), disabled: done || r.assigneeId === ME_ID, onSelect: () => actions.assignToMe(r) },
+      { id: "assign", label: "Assign to me", icon: icon(User), disabled: done || r.assigneeId === mods.meId, onSelect: () => actions.assignToMe(r) },
       ...(canAssignOthers
         ? [{ id: "assign-to", label: "Assign to an admin…", icon: icon(UserPlus), disabled: done, onSelect: () => setAssigning({ ids: [r.id], currentId: r.assigneeId }) }]
         : []),
@@ -111,14 +115,14 @@ export function ReportsScreen() {
           }
         />
       ),
-      cell: (r) => <Checkbox aria-label={`Select ${r.id}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />,
+      cell: (r) => <Checkbox aria-label={`Select ${ref(r)}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />,
     },
     {
       id: "content",
       header: "Reported content",
       cell: (r) => (
         <Link href={`/community/moderation/reports/${r.id}`} className="group block max-w-[280px]">
-          <span className="block text-xs text-ink-subtle">{r.id}</span>
+          <span className="block text-xs text-ink-subtle">{ref(r)}</span>
           <span className="mt-0.5 block truncate text-[15px] font-medium text-ink group-hover:text-brand-500">{r.excerpt}</span>
           <span className="mt-0.5 block truncate text-xs text-ink-subtle">{r.place}</span>
         </Link>
@@ -144,7 +148,7 @@ export function ReportsScreen() {
       id: "status",
       header: "Status",
       cell: (r) => {
-        const who = moderator(r.assigneeId);
+        const who = mods.find(r.assigneeId);
         return (
           <span className="flex flex-col items-start gap-1">
             <ReportStatusBadge status={r.status} />
@@ -168,11 +172,11 @@ export function ReportsScreen() {
       className: "w-20",
       cell: (r) => (
         <span className="flex items-center gap-1">
-          <Link href={`/community/moderation/reports/${r.id}`} aria-label={`Open ${r.id}`} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
+          <Link href={`/community/moderation/reports/${r.id}`} aria-label={`Open ${ref(r)}`} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5">
             <Eye className="size-4" aria-hidden />
           </Link>
           <DropdownMenu
-            label={`Actions for ${r.id}`}
+            label={`Actions for ${ref(r)}`}
             width={240}
             triggerClassName="rounded-md p-1.5 text-ink hover:bg-black/5"
             trigger={<MoreVertical className="size-4" aria-hidden />}
@@ -184,6 +188,10 @@ export function ReportsScreen() {
   ];
 
   const ids = [...selected];
+  // Bulk remove defaults to the reason most of the selected cases were reported for.
+  const pickedReasons = (data?.items ?? []).filter((r) => selected.has(r.id)).map((r) => r.reasonLabel);
+  const commonReason = pickedReasons.sort((a, b) => pickedReasons.filter((x) => x === b).length - pickedReasons.filter((x) => x === a).length)[0];
+  const defaultBulkReason = reasons.match(commonReason);
   const filtering = debounced || f.kind !== "all" || f.reason !== "all" || f.priority !== "all";
 
   return (
@@ -220,7 +228,10 @@ export function ReportsScreen() {
           <button type="button" onClick={() => setConfirm("dismissed")} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10">
             <CircleCheck className="size-4" aria-hidden /> Dismiss
           </button>
-          <button type="button" onClick={() => setConfirm("removed")} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10">
+          <button type="button" onClick={() => {
+              setBulkReason("");
+              setConfirm("removed");
+            }} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 px-3 hover:bg-white/10">
             <Trash2 className="size-4" aria-hidden /> Remove content
           </button>
           <button type="button" onClick={() => setSelected(new Set())} className="ml-auto inline-flex items-center gap-1 text-white/80 hover:text-white">
@@ -360,11 +371,12 @@ export function ReportsScreen() {
         confirmLabel={confirm === "removed" ? "Remove content" : "Dismiss reports"}
         tone={confirm === "removed" ? "danger" : "primary"}
         loading={bulk.isPending}
+        confirmDisabled={confirm === "removed" && !reasons.options.length}
         onCancel={() => setConfirm(null)}
         onConfirm={() =>
           confirm &&
           bulk.mutate(
-            { ids, action: confirm },
+            { ids, action: confirm, reasonId: confirm === "removed" ? bulkReason || defaultBulkReason : undefined },
             {
               onSuccess: (n) => {
                 toast({
@@ -375,16 +387,26 @@ export function ReportsScreen() {
                 setConfirm(null);
                 setSelected(new Set());
               },
-              onError: () => toast({ tone: "error", title: "Couldn’t complete that", description: "Please try again." }),
+              onError: (e) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." }),
             }
           )
         }
-      />
+      >
+        {confirm === "removed" && (
+          <div className="mt-4 text-left">
+            <FieldLabel htmlFor="bulk-reason">Reason</FieldLabel>
+            <Select id="bulk-reason" value={bulkReason || defaultBulkReason} onChange={(e) => setBulkReason(e.target.value)} options={reasons.options} disabled={!reasons.options.length} />
+            <p className="mt-1.5 text-xs text-ink-subtle">
+              {reasons.options.length || reasons.loading ? "Every author is told this reason. From Settings › Safety." : "Add report reasons in Settings › Safety first."}
+            </p>
+          </div>
+        )}
+      </ConfirmDialog>
       <AssignDialog
         open={assigning !== null}
         ids={assigning?.ids ?? []}
         currentId={assigning?.currentId}
-        load={data?.openByAssignee}
+        load={mods.openByAssignee}
         pending={assignTo.isPending}
         onCancel={() => setAssigning(null)}
         onConfirm={(assigneeId) =>
@@ -393,12 +415,12 @@ export function ReportsScreen() {
             { ids: assigning.ids, assigneeId },
             {
               onSuccess: (n) => {
-                const who = assigneeId === ME_ID ? "you" : (moderator(assigneeId)?.short ?? "them");
+                const who = assigneeId === mods.meId ? "you" : (mods.find(assigneeId)?.short ?? "them");
                 const skipped = assigning.ids.length - n;
                 toast({
                   tone: "success",
                   title: assigning.ids.length === 1 ? `${assigning.ids[0]} assigned to ${who}` : `${n} ${n === 1 ? "report" : "reports"} assigned to ${who}`,
-                  description: skipped > 0 ? `${skipped} ${skipped === 1 ? "was" : "were"} already theirs or resolved.` : assigneeId === ME_ID ? undefined : `${who} will see ${n === 1 ? "it" : "them"} under Assigned to me.`,
+                  description: skipped > 0 ? `${skipped} ${skipped === 1 ? "was" : "were"} already theirs or resolved.` : assigneeId === mods.meId ? undefined : `${who} will see ${n === 1 ? "it" : "them"} under Assigned to me.`,
                 });
                 setAssigning(null);
                 setSelected(new Set());

@@ -15,14 +15,13 @@ import { StatCard } from "@/components/ui/stat-card";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
-import { ANON_FLAG_LABEL, ANON_SPACES, PROMISE_HOURS, REJECT_REASON_LABEL } from "../data/anonymous";
-import { moderator } from "../data/mock";
-import { useAnonList, useAnonStats } from "../hooks/use-moderation";
+import { useAnonList, useAnonStats, useModerators } from "../hooks/use-moderation";
 import type { AnonFilters, AnonFlag, AnonPost, AnonScope, AnonWait } from "../types";
 import { useAnonActions } from "./anon-dialogs";
 import { timeAgo } from "./shared";
+import { ANON_FLAG_LABEL, PROMISE_HOURS, ref, REJECT_REASON_LABEL } from "../data/labels";
 
-const WAIT_LABEL: Record<AnonWait, string> = { any: "Any time", under1h: "Under an hour", "1to3h": "1 to 3 hours", over3h: "Over 3 hours" };
+const WAIT_LABEL: Record<AnonWait, string> = { any: "Any time", under1h: "Under an hour", "1to3h": "1 to 3 hours", "3to6h": "3 to 6 hours", over6h: "Over 6 hours" };
 
 /** "5h", "22m", "1h 40m". */
 export function shortDuration(minutes: number) {
@@ -89,6 +88,7 @@ function AnonKpis() {
 
 export function AnonScreen() {
   const actions = useAnonActions();
+  const mods = useModerators();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<AnonFilters, "search">>({ scope: "waiting", space: "", wait: "any", flag: "all", page: 1, pageSize: 10 });
@@ -96,6 +96,8 @@ export function AnonScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [howOpen, setHowOpen] = useState(false);
   const rows = data?.items ?? [];
+  // The API lists the spaces with posts in this tab; fall back to the spaces on this page.
+  const spaces = data?.spaces.length ? data.spaces : [...new Map(rows.filter((r) => r.spaceId).map((r) => [r.spaceId!, { id: r.spaceId!, name: r.space }])).values()];
   const now = data?.now ?? 0;
   const deciding = f.scope === "waiting" || f.scope === "flagged";
   const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
@@ -127,7 +129,7 @@ export function AnonScreen() {
                 onChange={() => setSelected(allOnPage ? new Set() : new Set(rows.map((r) => r.id)))}
               />
             ),
-            cell: (r: AnonPost) => <Checkbox aria-label={`Select ${r.id}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />,
+            cell: (r: AnonPost) => <Checkbox aria-label={`Select ${ref(r)}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />,
           },
         ]
       : []),
@@ -154,7 +156,7 @@ export function AnonScreen() {
             <span className="block whitespace-nowrap">
               {r.decidedAt ? timeAgo(r.decidedAt, now) : "—"}
               <span className="block text-xs text-ink-subtle">
-                {f.scope === "rejected" && r.rejectReason ? `${REJECT_REASON_LABEL[r.rejectReason]} · ` : ""}by {moderator(r.decidedById)?.short ?? "a moderator"}
+                {f.scope === "rejected" && r.rejectReason ? `${REJECT_REASON_LABEL[r.rejectReason]} · ` : ""}by {mods.find(r.decidedById)?.short ?? "a moderator"}
               </span>
             </span>
           ),
@@ -253,13 +255,13 @@ export function AnonScreen() {
               label="Space"
               value={f.space}
               onChange={(space) => patch({ space })}
-              trigger={f.space || "Space"}
+              trigger={f.space ? (spaces.find((s) => s.id === f.space)?.name ?? "Space") : "Space"}
               className="w-auto min-w-[100px]"
               menuClassName="w-[260px]"
               align="end"
               options={[
                 { value: "", label: "Every space", count: data?.spaceCounts[""] },
-                ...ANON_SPACES.map((s, i) => ({ value: s, label: s, count: data?.spaceCounts[s] ?? 0, divider: i === 0 })),
+                ...spaces.map((s, i) => ({ value: s.id, label: s.name, count: data?.spaceCounts[s.id], divider: i === 0 })),
               ]}
             />
             <OptionPicker
@@ -276,7 +278,7 @@ export function AnonScreen() {
               label="Flagged"
               value={f.flag}
               onChange={(flag) => patch({ flag })}
-              trigger={f.flag === "all" ? "Flagged" : f.flag === "none" ? "Not flagged" : ANON_FLAG_LABEL[f.flag]}
+              trigger={f.flag === "all" ? "Flagged" : ANON_FLAG_LABEL[f.flag]}
               className="w-auto min-w-[110px]"
               menuClassName="w-[220px]"
               align="end"
@@ -284,7 +286,6 @@ export function AnonScreen() {
                 { value: "all", label: "Flagged or not" },
                 { value: "check", label: ANON_FLAG_LABEL.check, description: "Language the safety check watches for", divider: true },
                 { value: "spam", label: ANON_FLAG_LABEL.spam, description: "Selling, links, repeats" },
-                { value: "none", label: "Not flagged", divider: true },
               ]}
             />
           </div>

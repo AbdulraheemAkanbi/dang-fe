@@ -15,14 +15,16 @@ import { ViewToggle, type ViewMode } from "@/components/ui/view-toggle";
 import { EngagementBar, monthYear, StatusPill } from "@/features/members/components/shared";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatRelativeLong } from "@/lib/format";
+import { errorMessage } from "@/services/core/api-error";
 import { useIcMembers } from "../hooks/use-inner-circle";
 import type { IcMember, IcMemberFilters, IcMemberSort } from "../types";
 import { useCircleMemberActions } from "./member-actions";
 
 const SORT_LABEL: Record<IcMemberSort, string> = {
-  newest: "Newest",
-  oldest: "Oldest",
+  joined_desc: "Newest",
+  joined_asc: "Oldest",
   name: "Name",
+  last_active: "Last active",
   engagement: "Engagement",
 };
 
@@ -33,9 +35,10 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
   const actions = useCircleMemberActions();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
-  const [f, setF] = useState<Omit<IcMemberFilters, "search">>({ status: "all", sort: "newest", page: 1, pageSize: 10 });
+  const [f, setF] = useState<Omit<IcMemberFilters, "search">>({ status: "all", sort: "joined_desc", page: 1, pageSize: 10 });
   const filters = { ...f, search: debounced };
-  const { data, isPending } = useIcMembers(filters);
+  const { data, isPending, error } = useIcMembers(filters);
+  const empty = error ? errorMessage(error) : "No members match your search.";
   const [view, setView] = useState<ViewMode>("list");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const rows = data?.items ?? [];
@@ -88,9 +91,10 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
             <span className="flex items-center gap-1.5 text-[15px] font-medium text-ink group-hover:text-brand-500">
               {m.name}
               {m.circleAdmin && <span className="rounded bg-brand-50 px-1.5 py-0.5 text-[10px] font-medium text-brand-500">Circle admin</span>}
+              {m.strikes > 0 && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-[#b7791f]">{m.strikes} {m.strikes === 1 ? "strike" : "strikes"}</span>}
               {m.mutedUntil && <span className="rounded bg-danger-soft px-1.5 py-0.5 text-[10px] font-medium text-danger">Muted</span>}
             </span>
-            <span className="block text-xs text-ink-muted">@{m.username}</span>
+            {m.username && <span className="block text-xs text-ink-muted">@{m.username}</span>}
           </span>
         </Link>
       ),
@@ -98,7 +102,7 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
     { id: "id", header: "Member ID", cell: (m) => <span className="text-ink">{m.memberId}</span> },
     { id: "joined", header: "Joined", cell: (m) => <span className="whitespace-nowrap text-ink">{monthYear(m.joinedAt, true)}</span> },
     { id: "engagement", header: "Engagements", cell: (m) => <EngagementBar value={m.engagement} /> },
-    { id: "last", header: "Last Active", cell: (m) => <span className="whitespace-nowrap text-ink">{formatRelativeLong(m.lastActiveAt)}</span> },
+    { id: "last", header: "Last Active", cell: (m) => <span className="whitespace-nowrap text-ink">{m.lastActiveAt ? formatRelativeLong(m.lastActiveAt) : "—"}</span> },
     { id: "status", header: "Status", cell: (m) => <StatusPill status={m.status} /> },
     { id: "actions", header: <span className="sr-only">Actions</span>, className: "w-12", cell: rowMenu },
   ];
@@ -179,7 +183,7 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
 
       <div className="mt-4">
         {view === "list" ? (
-          <DataTable columns={columns} rows={rows} getRowId={(m) => m.id} isLoading={isPending} minWidth={880} emptyState="No members match your search." />
+          <DataTable columns={columns} rows={rows} getRowId={(m) => m.id} isLoading={isPending} minWidth={880} emptyState={empty} />
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {rows.map((m) => (
@@ -189,14 +193,14 @@ export function MembersPanel({ compact = false }: { compact?: boolean }) {
                 <Link href={`/members/${m.id}`} className="mt-2 block font-medium text-ink hover:text-brand-500">
                   {m.name}
                 </Link>
-                <p className="text-xs text-ink-muted">@{m.username} • {m.memberId}</p>
+                <p className="text-xs text-ink-muted">{m.username ? `@${m.username} • ` : ""}{m.memberId}</p>
                 <div className="mt-3 flex items-center justify-center gap-3">
                   <EngagementBar value={m.engagement} />
                   <StatusPill status={m.status} />
                 </div>
               </li>
             ))}
-            {rows.length === 0 && !isPending && <li className="col-span-full py-10 text-center text-sm text-ink-subtle">No members match your search.</li>}
+            {rows.length === 0 && !isPending && <li className="col-span-full py-10 text-center text-sm text-ink-subtle">{empty}</li>}
           </ul>
         )}
       </div>

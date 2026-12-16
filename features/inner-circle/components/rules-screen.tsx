@@ -11,10 +11,11 @@ import { SortableList } from "@/components/ui/sortable-list";
 import { Switch } from "@/components/ui/switch";
 import { useNow } from "@/features/reminders/hooks/use-starting-soon";
 import { cn } from "@/lib/cn";
-import { createId } from "@/lib/id";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
 import { icKeys, useCircleRules, useInnerCircleUi, useUpdateCircleSettings } from "../hooks/use-inner-circle";
-import type { CircleSettings, Defaulter, Guideline, OnMatch, QuietPeriod, RulesSummary, SlowMode, StrikeReset, WhoCanPost } from "../types";
+import type { CircleSettings, Defaulter, Guideline, LadderConsequence, LadderStep, OnMatch, QuietPeriod, RulesSummary, SlowMode, StrikeReset, WhoCanPost } from "../types";
+import { FlaggedCard, NamedRulesCard } from "./named-rules";
 
 const WHO: { value: WhoCanPost; label: string }[] = [
   { value: "all", label: "All members" },
@@ -45,11 +46,20 @@ const RESET: { value: StrikeReset; label: string }[] = [
   { value: "90", label: "90 days" },
 ];
 
-const LADDER = [
-  { n: "1st", title: "Warning", hint: "Member sees the rule they broke", cls: "bg-warning-soft text-[#b7791f]" },
-  { n: "2nd", title: "Mute 24 hours", hint: "Can read, can’t post", cls: "bg-danger-soft text-danger" },
-  { n: "3rd", title: "Remove from circle", hint: "Needs admin approval to rejoin", cls: "bg-surface-page text-ink" },
+const ORD = ["1st", "2nd", "3rd", "4th", "5th"];
+const STEP_CLS: Record<LadderConsequence, string> = { warning: "bg-warning-soft text-[#b7791f]", mute: "bg-danger-soft text-danger", removal: "bg-surface-page text-ink" };
+const STEP_OPTIONS = [
+  { value: "warning", label: "Warning" },
+  { value: "mute:1", label: "Mute 1 hour" },
+  { value: "mute:8", label: "Mute 8 hours" },
+  { value: "mute:24", label: "Mute 24 hours" },
+  { value: "mute:72", label: "Mute 3 days" },
+  { value: "mute:168", label: "Mute 7 days" },
+  { value: "removal", label: "Remove from circle" },
 ];
+const stepValue = (s: LadderStep) => (s.consequence === "mute" ? `mute:${s.muteHours ?? 24}` : s.consequence);
+const stepOf = (v: string): LadderStep => (v.startsWith("mute:") ? { consequence: "mute", muteHours: Number(v.slice(5)) } : { consequence: v as LadderConsequence });
+const STEP_HINT: Record<LadderConsequence, string> = { warning: "Member sees the rule they broke", mute: "Can read, can’t post", removal: "Needs admin approval to rejoin" };
 
 function Box({ icon, title, hint, aside, children }: { icon: ReactNode; title: string; hint: string; aside?: ReactNode; children: ReactNode }) {
   return (
@@ -92,7 +102,7 @@ export function RulesScreen() {
   const now = useNow(60_000);
   const qc = useQueryClient();
   const toast = useToastStore((s) => s.push);
-  const { data } = useCircleRules();
+  const { data, error } = useCircleRules();
   const update = useUpdateCircleSettings();
   const openStrikes = useInnerCircleUi((s) => s.setStrikesFor);
   const [editing, setEditing] = useState<{ id: string | null; text: string } | null>(null);
@@ -100,6 +110,7 @@ export function RulesScreen() {
   const [allDefaulters, setAllDefaulters] = useState(false);
   const [deleting, setDeleting] = useState<Guideline | null>(null);
 
+  if (error && !data) return <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">Couldn’t load the circle rules: {errorMessage(error)}</p>;
   if (!data)
     return (
       <div className="space-y-4">
@@ -115,11 +126,12 @@ export function RulesScreen() {
   /** Rules apply instantly: show the change at once, then save. */
   const set = (patch: Partial<CircleSettings>, done?: string) => {
     qc.setQueryData<RulesSummary>(icKeys.rules(), (old) => (old ? { ...old, settings: { ...old.settings, ...patch } } : old));
+    qc.setQueryData<CircleSettings>(icKeys.settings(), (old) => (old ? { ...old, ...patch } : old));
     update.mutate(patch, {
       onSuccess: () => done && toast({ tone: "success", title: done }),
       onError: (e) => {
         void qc.invalidateQueries({ queryKey: icKeys.rules() });
-        toast({ tone: "error", title: "Couldn’t save that rule", description: e instanceof Error ? e.message : "Please try again." });
+        toast({ tone: "error", title: "Couldn’t save that rule", description: errorMessage(e) });
       },
     });
   };
@@ -130,7 +142,7 @@ export function RulesScreen() {
     if (!text) return setEditing(null);
     const guidelines: Guideline[] = editing.id
       ? c.guidelines.map((g) => (g.id === editing.id ? { ...g, text } : g))
-      : [...c.guidelines, { id: createId(), text }];
+      : [...c.guidelines, { id: `new-${c.guidelines.length}`, text }];
     set({ guidelines }, editing.id ? "Guideline updated" : "Guideline added");
     setEditing(null);
   };
@@ -140,6 +152,8 @@ export function RulesScreen() {
     if (w && !c.blocked.some((b) => b.toLowerCase() === w.toLowerCase())) set({ blocked: [...c.blocked, w] }, `“${w}” is blocked`);
     setWord(null);
   };
+
+  const setLadder = (ladder: LadderStep[]) => set({ ladder }, "Strike ladder saved");
 
   const shown: Defaulter[] = allDefaulters ? data.defaulters : data.defaulters.slice(0, 3);
 
@@ -282,22 +296,49 @@ export function RulesScreen() {
               </Row>
             </div>
           </Box>
+
+          <NamedRulesCard />
         </div>
 
         <div className="space-y-6">
           <Card className="p-6">
             <h2 className="text-[17px] font-medium text-ink">When rules are broken</h2>
-            <ol className="mt-4 space-y-4">
-              {LADDER.map((l) => (
-                <li key={l.n} className="flex items-center gap-3">
-                  <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg text-xs font-semibold", l.cls)}>{l.n}</span>
-                  <span>
-                    <span className="block text-[15px] font-medium text-ink">{l.title}</span>
-                    <span className="block text-xs text-ink-subtle">{l.hint}</span>
+            <ol className="mt-4 space-y-3">
+              {c.ladder.map((step, i) => (
+                <li key={i} className="flex items-center gap-3">
+                  <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg text-xs font-semibold", STEP_CLS[step.consequence])}>{ORD[i]}</span>
+                  <span className="min-w-0 flex-1">
+                    <Select
+                      className="h-9 text-sm"
+                      value={stepValue(step)}
+                      aria-label={`${ORD[i]} strike`}
+                      onChange={(e) => setLadder(c.ladder.map((x, j) => (j === i ? stepOf(e.target.value) : x)))}
+                      options={i < c.ladder.length - 1 ? STEP_OPTIONS.filter((o) => o.value !== "removal") : STEP_OPTIONS}
+                    />
+                    <span className="mt-0.5 block text-xs text-ink-subtle">{STEP_HINT[step.consequence]}</span>
                   </span>
+                  {c.ladder.length > 1 && i === c.ladder.length - 1 && (
+                    <button type="button" onClick={() => setLadder(c.ladder.slice(0, -1))} aria-label={`Remove the ${ORD[i]} step`} className="rounded p-1 text-ink-subtle hover:bg-danger-soft hover:text-danger">
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  )}
                 </li>
               ))}
             </ol>
+            {c.ladder.length < 5 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const last = c.ladder.at(-1);
+                  // Removal has to stay last: the new step goes before it.
+                  setLadder(last?.consequence === "removal" ? [...c.ladder.slice(0, -1), { consequence: "mute", muteHours: 72 }, last] : [...c.ladder, { consequence: "removal" }]);
+                }}
+                className="mt-3 text-sm font-medium text-brand-500 hover:underline"
+              >
+                + Add step
+              </button>
+            )}
+            <p className="mt-2 text-xs text-ink-subtle">Strikes past the last step repeat it.</p>
             <div className="mt-5 flex items-center justify-between gap-3">
               <span className="text-[15px] font-medium text-ink">Strikes reset after</span>
               <div className="w-[130px]"><Select className="h-11" value={c.strikeReset} onChange={(e) => set({ strikeReset: e.target.value as StrikeReset })} options={RESET} aria-label="Strikes reset after" /></div>
@@ -316,9 +357,9 @@ export function RulesScreen() {
             <dl className="mt-4 grid grid-cols-3 gap-2">
               {(
                 [
-                  ["blocked", "Blocked", "bg-danger-soft text-danger"],
                   ["warned", "Warned", "bg-warning-soft text-[#b7791f]"],
                   ["muted", "Muted", "bg-brand-50 text-brand-500"],
+                  ["removed", "Removed", "bg-danger-soft text-danger"],
                 ] as const
               ).map(([k, label, cls]) => (
                 <div key={k} className={cn("flex flex-col-reverse rounded-lg px-3 py-2.5", cls)}>
@@ -335,7 +376,7 @@ export function RulesScreen() {
               <ul className="mt-4 space-y-1">
                 {shown.map((d) => (
                   <li key={d.id}>
-                    <button type="button" onClick={() => openStrikes(d.memberId)} className="-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-page">
+                    <button type="button" onClick={() => d.memberId && openStrikes(d.memberId)} className="-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-page">
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-ink">{d.name}</span>
                         <span className="block truncate text-xs text-ink-subtle">{d.detail}</span>
@@ -352,6 +393,8 @@ export function RulesScreen() {
               </button>
             )}
           </Card>
+
+          <FlaggedCard />
         </div>
       </div>
 

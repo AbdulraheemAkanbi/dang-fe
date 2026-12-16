@@ -5,22 +5,23 @@ import { useState } from "react";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToastStore } from "@/stores/toast-store";
+import { useReportReasons } from "@/features/settings/hooks/use-settings";
 import { REMOVE_REASON_LABEL, WARNINGS_TO_SUSPEND } from "../data/mock";
-import { useKeepReply, useRemoveReply, useRestoreReply, useWarnMember } from "../hooks/use-content";
+import { useKeepReply, useRemoveReply, useWarnMember } from "../hooks/use-content";
 import type { RemoveReason, Reply } from "../types";
 import { ContentConfirm } from "./shared";
 
-const REASONS = Object.keys(REMOVE_REASON_LABEL) as RemoveReason[];
+type ReasonOption = { value: string; label: string };
+/** Used until Settings › Safety's report reasons load (the API also accepts these original codes). */
+const FALLBACK: ReasonOption[] = Object.entries(REMOVE_REASON_LABEL).map(([k, label]) => ({ value: k.toUpperCase(), label }));
 const ORDINAL = ["first", "second", "third", "fourth", "fifth"];
 const first = (name: string) => name.split(" ")[0] ?? name;
 
-/** Matches a member's report reason to one of ours. */
-function reasonFor(r: Reply): RemoveReason {
+/** The reason the members reported it for, when it is one of ours; otherwise the first. */
+function reasonFor(r: Reply, options: ReasonOption[]): RemoveReason {
   const x = (r.reportReason ?? "").toLowerCase();
-  if (x.includes("spam")) return "spam";
-  if (x.includes("scam")) return "scam";
-  if (x.includes("harass")) return "harassment";
-  return "other";
+  const hit = x && options.find((o) => o.label.toLowerCase() === x || x.includes(o.label.toLowerCase()));
+  return (hit || options[0])?.value ?? "OTHER";
 }
 
 /** "This would be her second warning. A third suspends her." */
@@ -36,11 +37,12 @@ type Open = { kind: "remove" | "warn" | "report"; reply: Reply } | null;
 export function useReplyActions() {
   const toast = useToastStore((s) => s.push);
   const remove = useRemoveReply();
-  const restore = useRestoreReply();
+  const settingsReasons = useReportReasons().data;
+  const options: ReasonOption[] = settingsReasons?.length ? settingsReasons.filter((x) => x.isActive).map((x) => ({ value: x.id, label: x.label })) : FALLBACK;
   const warn = useWarnMember();
   const keep = useKeepReply();
   const [open, setOpen] = useState<Open>(null);
-  const [reason, setReason] = useState<RemoveReason>("spam");
+  const [reason, setReason] = useState<RemoveReason>("");
   const [warnToo, setWarnToo] = useState(false);
   const r = open?.reply;
   const member = r && r.author.id !== "dang";
@@ -49,12 +51,12 @@ export function useReplyActions() {
 
   const start = {
     remove: (reply: Reply) => {
-      setReason(reasonFor(reply));
+      setReason(reasonFor(reply, options));
       setWarnToo(reply.reported);
       setOpen({ kind: "remove", reply });
     },
     warn: (reply: Reply) => {
-      setReason(reasonFor(reply));
+      setReason(reasonFor(reply, options));
       setOpen({ kind: "warn", reply });
     },
     report: (reply: Reply) => setOpen({ kind: "report", reply }),
@@ -63,7 +65,7 @@ export function useReplyActions() {
   const doRemove = () =>
     r &&
     remove.mutate(
-      { id: r.id, reason: member ? reason : undefined, warn: member && warnToo },
+      { reply: r, reason: member ? reason : undefined, warn: member && warnToo },
       {
         onSuccess: (snapshot) => {
           close();
@@ -76,7 +78,6 @@ export function useReplyActions() {
                 ? `${first(r.author.name)} was told why and warned (${ORDINAL[snapshot.warned - 1] ?? snapshot.warned} warning). Written to the action log.`
                 : `${first(r.author.name)} was told why. Written to the action log.`
               : undefined,
-            action: { label: "Undo", onClick: () => restore.mutate(snapshot) },
           });
         },
         onError: fail("Couldn’t remove that reply"),
@@ -104,7 +105,7 @@ export function useReplyActions() {
               <label htmlFor="remove-reason" className="mb-2 block text-sm font-medium text-ink">
                 Reason
               </label>
-              <Select id="remove-reason" value={reason} onChange={(e) => setReason(e.target.value as RemoveReason)} options={REASONS.map((x) => ({ value: x, label: REMOVE_REASON_LABEL[x] }))} />
+              <Select id="remove-reason" value={reason} onChange={(e) => setReason(e.target.value)} options={options} />
             </div>
             <label className="mt-4 flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-line bg-surface-page/60 px-4 py-3">
               <span>
@@ -131,7 +132,7 @@ export function useReplyActions() {
         onConfirm={() =>
           r &&
           warn.mutate(
-            { id: r.id, reason },
+            { reply: r, reason },
             {
               onSuccess: (n) => {
                 close();
@@ -154,7 +155,7 @@ export function useReplyActions() {
               <label htmlFor="warn-reason" className="mb-2 block text-sm font-medium text-ink">
                 Reason
               </label>
-              <Select id="warn-reason" value={reason} onChange={(e) => setReason(e.target.value as RemoveReason)} options={REASONS.map((x) => ({ value: x, label: REMOVE_REASON_LABEL[x] }))} />
+              <Select id="warn-reason" value={reason} onChange={(e) => setReason(e.target.value)} options={options} />
             </div>
           </>
         )}
@@ -171,7 +172,7 @@ export function useReplyActions() {
         loading={keep.isPending}
         onCancel={() =>
           r && r.reported
-            ? keep.mutate(r.id, {
+            ? keep.mutate(r, {
                 onSuccess: () => {
                   close();
                   toast({ tone: "success", title: "Report cleared", description: "The reply stays up." });

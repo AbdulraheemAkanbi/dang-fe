@@ -10,7 +10,14 @@ import {
   type ReportReason,
   type UpdateGeneralInput,
   type UpdateSafetyInput,
+  type CrisisCategory,
+  type CrisisKeywordInput,
+  type DataImport,
+  type ExportSection,
+  type ImportInput,
+  type KeywordStrength,
 } from "@/services";
+import { uploadsService } from "@/services/uploads.service";
 import { rangeFrom } from "../roles";
 import type { AdminAuditFilters, AdminList, AuditFilters, SettingsRole } from "../types";
 
@@ -22,6 +29,11 @@ export const settingsKeys = {
   resources: () => [...settingsKeys.all, "crisis-resources"] as const,
   reasons: () => [...settingsKeys.all, "report-reasons"] as const,
   exports: () => [...settingsKeys.all, "exports"] as const,
+  estimate: (q: unknown) => [...settingsKeys.all, "exports", "estimate", q] as const,
+  imports: () => [...settingsKeys.all, "imports"] as const,
+  importItem: (id: string) => [...settingsKeys.all, "imports", id] as const,
+  branding: () => [...settingsKeys.all, "branding"] as const,
+  keywords: () => [...settingsKeys.all, "crisis-keywords"] as const,
   erasures: () => [...settingsKeys.all, "erasures"] as const,
   erasurePreview: (id: string) => [...settingsKeys.all, "erasures", id, "preview"] as const,
   audit: (f: AuditFilters) => [...settingsKeys.all, "audit", f] as const,
@@ -193,3 +205,49 @@ export function useReorderReportReasons() {
 export const useStartExport = () => useSettingsMutation((input: CreateExportInput) => settingsService.startExport(input));
 export const useCompleteErasure = () => useSettingsMutation((id: string) => settingsService.completeErasure(id));
 export const useMemberExport = () => useSettingsMutation((userId: string) => settingsService.memberExport(userId));
+
+/* ---------- Added: export estimate, member import, branding, crisis keywords ---------- */
+
+/** Rough rows and size before exporting. `enabled` lets the screen fetch only once the dialog is open. */
+export const useExportEstimate = (q: { sections: ExportSection[]; from?: string; to?: string }, enabled: boolean) =>
+  useQuery({
+    queryKey: settingsKeys.estimate(q),
+    queryFn: ({ signal }) => settingsService.exportEstimate(q, signal),
+    enabled: enabled && q.sections.length > 0,
+    staleTime: 60_000,
+  });
+
+const importing = (list: DataImport[] | undefined) => Boolean(list?.some((x) => x.status === "queued" || x.status === "running"));
+
+/** Recent imports; polls every 5s while one is still running. */
+export const useImports = () =>
+  useQuery({
+    queryKey: settingsKeys.imports(),
+    queryFn: ({ signal }) => settingsService.imports(signal),
+    refetchInterval: (q) => (importing(q.state.data) ? 5_000 : false),
+  });
+
+export const useImportReport = (id: string | null) =>
+  useQuery({ queryKey: settingsKeys.importItem(id ?? ""), queryFn: ({ signal }) => settingsService.importById(id ?? "", signal), enabled: id !== null });
+
+/** Preview writes nothing, so it doesn't invalidate anything. */
+export const usePreviewImport = () => useMutation({ mutationFn: (input: ImportInput) => settingsService.previewImport(input) });
+export const useStartImport = () => useSettingsMutation((input: ImportInput) => settingsService.startImport(input));
+
+export const useBranding = () => useQuery({ queryKey: settingsKeys.branding(), queryFn: ({ signal }) => settingsService.branding(signal) });
+
+/** Uploads any new image first (BRANDING_IMAGE), then saves. `null` removes a logo or icon. */
+export const useUpdateBranding = () =>
+  useSettingsMutation(async (v: { primaryColor?: string; logo?: Blob | null; icon?: Blob | null }) => {
+    const upload = async (b: Blob | null | undefined) => (b === undefined ? undefined : b === null ? null : uploadsService.upload(b, "BRANDING_IMAGE"));
+    return settingsService.updateBranding({ primaryColor: v.primaryColor, logoUploadId: await upload(v.logo), iconUploadId: await upload(v.icon) });
+  });
+
+export const useCrisisKeywords = () => useQuery({ queryKey: settingsKeys.keywords(), queryFn: ({ signal }) => settingsService.crisisKeywords(undefined, signal) });
+export const useAddCrisisKeyword = () => useSettingsMutation((input: CrisisKeywordInput) => settingsService.addCrisisKeyword(input));
+export const useUpdateCrisisKeyword = () =>
+  useSettingsMutation((v: { id: string; category?: CrisisCategory; strength?: KeywordStrength; isActive?: boolean }) => {
+    const { id, ...input } = v;
+    return settingsService.updateCrisisKeyword(id, input);
+  });
+export const useRemoveCrisisKeyword = () => useSettingsMutation((id: string) => settingsService.removeCrisisKeyword(id));

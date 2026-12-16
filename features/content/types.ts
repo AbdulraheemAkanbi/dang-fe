@@ -80,7 +80,7 @@ export interface ContentInput {
   newBadge: boolean;
 }
 
-export type PublishMode = { when: "now" } | { when: "schedule"; at: string };
+export type PublishMode = { when: "now" } | { when: "schedule"; at: string; timezone?: TimeZoneMode };
 
 export interface ContentFilters {
   status: ContentStatus | "all";
@@ -141,6 +141,8 @@ export interface Reply {
   pinned?: boolean;
   /** Object URL in mock mode. */
   imageUrl?: string;
+  /** The moderation case the reports opened, when the API links one ("Keep it up" dismisses it). */
+  caseId?: string;
   /** Answers under this one, from DANG or other members. */
   responses: Reply[];
 }
@@ -166,7 +168,8 @@ export interface ContentInsights {
   completionChange: number;
 }
 
-export type RemoveReason = "spam" | "harassment" | "scam" | "off_topic" | "privacy" | "other";
+/** A report reason id from Settings › Safety (the API also takes its original codes). */
+export type RemoveReason = string;
 
 export interface ContentStats {
   published: number;

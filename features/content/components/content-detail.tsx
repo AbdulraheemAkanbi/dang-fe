@@ -7,7 +7,6 @@ import {
   CircleCheck,
   Eye,
   Flag,
-  ImageIcon,
   MessageCircle,
   MoreVertical,
   Pencil,
@@ -19,7 +18,6 @@ import {
   ThumbsUp,
   Trash2,
   UserRound,
-  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -137,14 +135,12 @@ function InlineComposer({ name, sending, onCancel, onSend }: { name: string; sen
   );
 }
 
-/** "Reply as DANG" card: a reply straight under the piece, with an optional image. */
+/** "Reply as DANG" card: a reply straight under the piece. The API takes text only, so there is no image button yet. */
 function ReplyBox({ item }: { item: ContentItem }) {
   const toast = useToastStore((s) => s.push);
   const post = usePostReply();
   const [body, setBody] = useState("");
-  const [image, setImage] = useState<{ url: string; name: string } | null>(null);
   const [emoji, setEmoji] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
 
@@ -168,11 +164,10 @@ function ReplyBox({ item }: { item: ContentItem }) {
 
   const send = () =>
     post.mutate(
-      { contentId: item.id, body, imageUrl: image?.url },
+      { contentId: item.id, body },
       {
         onSuccess: () => {
           setBody("");
-          setImage(null);
           toast({ tone: "success", icon: ReplyIcon, title: "Reply posted", description: `It sits under ${item.title} from ${FOUNDER_NAME}.` });
         },
         onError: (e) => toast({ tone: "error", title: "Couldn’t post that", description: e instanceof Error ? e.message : "Please try again." }),
@@ -200,38 +195,13 @@ function ReplyBox({ item }: { item: ContentItem }) {
             placeholder="Write a reply under this piece…"
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && (body.trim() || image)) send();
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) send();
             }}
             className="block w-full resize-none rounded-xl bg-transparent px-4 py-3 text-sm text-ink outline-none placeholder:text-ink-subtle"
           />
-          {image && (
-            <div className="relative mx-3 mb-3 inline-block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={image.url} alt={image.name} className="h-20 rounded-lg object-cover" />
-              <button type="button" onClick={() => setImage(null)} aria-label="Remove the image" className="absolute -right-2 -top-2 rounded-full bg-ink p-0.5 text-white">
-                <X className="size-3.5" aria-hidden />
-              </button>
-            </div>
-          )}
         </div>
         <div className="mt-3 flex items-center justify-between">
           <div className="relative flex items-center gap-1" ref={emojiRef}>
-            <button type="button" onClick={() => fileRef.current?.click()} aria-label="Add an image" className="rounded-md p-1.5 text-ink-muted hover:bg-black/5 hover:text-ink">
-              <ImageIcon className="size-5" aria-hidden />
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                if (f.size > 5 * 1024 * 1024) return toast({ tone: "error", title: "That image is too big", description: "Pick one under 5 MB." });
-                setImage({ url: URL.createObjectURL(f), name: f.name });
-              }}
-            />
             <button type="button" onClick={() => setEmoji(!emoji)} aria-label="Add an emoji" aria-expanded={emoji} className="rounded-md p-1.5 text-ink-muted hover:bg-black/5 hover:text-ink">
               <Smile className="size-5" aria-hidden />
             </button>
@@ -245,7 +215,7 @@ function ReplyBox({ item }: { item: ContentItem }) {
               </div>
             )}
           </div>
-          <Button type="submit" size="lg" loading={post.isPending} disabled={!body.trim() && !image}>
+          <Button type="submit" size="lg" loading={post.isPending} disabled={!body.trim()}>
             Reply
           </Button>
         </div>
@@ -275,7 +245,7 @@ function ReplyRow({ reply, now, actions }: { reply: Reply; now: number; actions:
       icon: icon(reply.pinned ? PinOff : Pin),
       onSelect: () =>
         pin.mutate(
-          { id: reply.id, pinned: !reply.pinned },
+          { reply, pinned: !reply.pinned },
           { onSuccess: () => toast({ tone: "success", title: reply.pinned ? "Reply unpinned" : "Pinned to the top of the replies" }) }
         ),
     },
@@ -397,7 +367,7 @@ function ReplyRow({ reply, now, actions }: { reply: Reply; now: number; actions:
           onCancel={() => setReplying(false)}
           onSend={(body) =>
             respond.mutate(
-              { replyId: reply.id, body },
+              { contentId: reply.contentId, replyId: reply.id, body },
               {
                 onSuccess: () => {
                   setReplying(false);

@@ -2,24 +2,31 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/cn";
-import type { ActionCategory, Badge, Frequency, Rarity } from "../types";
+import type { Badge, LimitPeriod, PointAction, Rarity, RewardTier } from "../types";
 
-export const CATEGORY: Record<ActionCategory, { label: string; className: string }> = {
+/** The design's four categories (the API takes any text); others get a neutral tag. */
+export const CATEGORY: Record<string, { label: string; className: string }> = {
   community: { label: "Community", className: "bg-[#14c2f0] text-white" },
   events: { label: "Events", className: "bg-ink text-white" },
   challenges: { label: "Challenges", className: "bg-[#f2b632] text-white" },
   learning: { label: "Learning", className: "bg-brand-500 text-white" },
 };
+export const CATEGORY_NAMES = ["Community", "Events", "Challenges", "Learning"];
 
-export const FREQUENCY: Record<Frequency, string> = {
-  "per-action": "Every time",
-  "per-day": "1 Per Day",
-  "per-week": "1 Per Week",
-  once: "Once",
-};
+export const PERIOD_LABEL: Record<LimitPeriod, string> = { none: "Every time", day: "Per day", week: "Per week", month: "Per month", ever: "Ever" };
 
-export function CategoryTag({ category }: { category: ActionCategory }) {
-  const c = CATEGORY[category];
+/** "Every time", "1 Per Day", "3 Per Week", "Once". */
+export function frequencyLabel(a: Pick<PointAction, "limitPeriod" | "limitCount">): string {
+  if (a.limitPeriod === "none") return "Every time";
+  if (a.limitPeriod === "ever") return a.limitCount === 1 ? "Once" : `${a.limitCount} times ever`;
+  const unit = { day: "Day", week: "Week", month: "Month" }[a.limitPeriod];
+  return `${a.limitCount} Per ${unit}`;
+}
+
+export const TIER_LABEL: Record<RewardTier, string> = { free: "All Tiers", baby: "DANG Baby and above", boss: "DANG Boss and above", leader: "DANG Leader and above", inner_circle: "Inner Circle only" };
+
+export function CategoryTag({ category }: { category: string }) {
+  const c = CATEGORY[category.toLowerCase()] ?? { label: category || "Other", className: "bg-surface-page text-ink" };
   return <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-1 text-xs", c.className)}>● {c.label}</span>;
 }
 
@@ -69,19 +76,26 @@ export const TINT: Record<Badge["tint"], { card: string; blob: string }> = {
 
 export const RARITY: Record<Rarity, string> = {
   common: "bg-white/70 text-ink-muted",
+  uncommon: "bg-emerald-100 text-emerald-700",
   rare: "bg-blue-100 text-blue-600",
+  epic: "bg-pink-100 text-pink-600",
   legendary: "bg-amber-100 text-amber-600",
 };
 
 /** Emoji inside a soft blob, as on the badge cards. */
-export function BadgeArt({ badge, size = "md" }: { badge: Pick<Badge, "emoji" | "tint">; size?: "md" | "lg" }) {
+export function BadgeArt({ badge, size = "md" }: { badge: Pick<Badge, "emoji" | "tint"> & { imageUrl?: string }; size?: "md" | "lg" }) {
   return (
     <span
       aria-hidden
       className={cn("flex items-center justify-center shadow-[inset_0_0_0_6px_rgb(255_255_255/0.5)]", TINT[badge.tint].blob, size === "lg" ? "size-24 text-4xl" : "size-20 text-3xl")}
       style={{ borderRadius: "42% 58% 55% 45% / 48% 42% 58% 52%" }}
     >
-      {badge.emoji}
+      {badge.imageUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={badge.imageUrl} alt="" className="size-3/5 object-contain" />
+      ) : (
+        badge.emoji
+      )}
     </span>
   );
 }

@@ -15,11 +15,12 @@ import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { moderationService } from "../api/moderation.service";
-import { ACTION_TITLE, GROUP_LABEL, ME_ID, moderator, MODERATORS } from "../data/mock";
-import { useLog, useLogEntry } from "../hooks/use-moderation";
+import { moderationService } from "@/services/moderation.service";
+import { useLog, useLogEntry, useModerators } from "../hooks/use-moderation";
 import type { LogActionGroup, LogEntry, LogFilters, LogRange } from "../types";
 import { ACTION_STYLE, ActionTile, clock, dateTimeWat, ModeratorChip } from "./shared";
+import { ACTION_TITLE, GROUP_LABEL } from "../data/labels";
+import { saveFile } from "@/features/settings/components/audit-shared";
 
 const GROUP_ICON: Record<LogActionGroup, Parameters<typeof ActionTile>[0]["action"]> = {
   warnings: "warn",
@@ -27,6 +28,8 @@ const GROUP_ICON: Record<LogActionGroup, Parameters<typeof ActionTile>[0]["actio
   bans: "ban",
   removed: "remove",
   dismissed: "dismiss",
+  reviewed: "approve",
+  crisis: "checkin",
   unmasks: "unmask",
 };
 
@@ -41,11 +44,12 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-const toCsv = (entries: LogEntry[]) =>
+type NameOf = (id: string | null | undefined) => string;
+const toCsv = (entries: LogEntry[], nameOf: NameOf) =>
   [
     "Entry,When (WAT),Action,Subject,Reason,Outcome,Moderator,Approved by,Case,Note",
     ...entries.map((e) =>
-      [e.id, dateTimeWat(e.at), ACTION_TITLE[e.action], e.subject, e.reason, e.outcome, moderator(e.moderatorId)?.name ?? "", moderator(e.approvedById)?.name ?? "", e.ref ?? "", e.note ?? ""]
+      [e.id, dateTimeWat(e.at), ACTION_TITLE[e.action], e.subject, e.reason, e.outcome, nameOf(e.moderatorId), nameOf(e.approvedById), e.ref ?? "", e.note ?? ""]
         .map(csvCell)
         .join(",")
     ),
@@ -53,13 +57,15 @@ const toCsv = (entries: LogEntry[]) =>
 
 export function LogScreen() {
   const toast = useToastStore((s) => s.push);
+  const mods = useModerators();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
-  const [f, setF] = useState<Omit<LogFilters, "search">>({ group: "all", moderatorId: "", range: "all", page: 1, pageSize: 10 });
-  const { data, isPending } = useLog({ ...f, search: debounced });
   const params = useSearchParams();
   // Arriving from "Unmask and open the record" opens that entry straight away.
   const [openId, setOpenId] = useState<string | null>(params.get("entry"));
+  // "Unmask and open the record" lands on the Unmasks filter when the API didn't say which entry.
+  const [f, setF] = useState<Omit<LogFilters, "search">>({ group: params.get("group") === "unmasks" ? "unmasks" : "all", moderatorId: "", range: "all", page: 1, pageSize: 10 });
+  const { data, isPending } = useLog({ ...f, search: debounced });
   const [exporting, setExporting] = useState(false);
   const now = data?.now ?? 0;
   const patch = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));
@@ -67,9 +73,9 @@ export function LogScreen() {
   const exportLog = async () => {
     setExporting(true);
     try {
-      const entries = await moderationService.exportLog({ ...f, search: debounced });
-      download(`moderation-log-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(entries));
-      toast({ tone: "success", title: "Log exported", description: `${entries.length} entries` });
+      const file = await moderationService.exportLog({ ...f, search: debounced });
+      saveFile(file, `moderation-log-${new Date().toISOString().slice(0, 10)}.csv`);
+      toast({ tone: "success", title: "Log exported", description: "Up to 5,000 entries matching your filters" });
     } catch {
       toast({ tone: "error", title: "Couldn’t export the log", description: "Please try again." });
     } finally {
@@ -113,7 +119,7 @@ export function LogScreen() {
       <Card className="flex flex-wrap items-center gap-3 px-5 py-4">
         <Lock className="size-4 shrink-0 text-ink-muted" aria-hidden />
         <p className="min-w-0 flex-1 text-sm text-ink-muted">
-          Every entry here is permanent. Nobody, including Ifedayo, can edit or delete a line. Unmasking an anonymous post is always recorded in red.
+          Every entry here is permanent. Nobody, including the Owner, can edit or delete a line. Unmasking an anonymous post is always recorded in red.
         </p>
         <Button variant="outline" onClick={exportLog} loading={exporting}>
           Export log
@@ -159,16 +165,16 @@ export function LogScreen() {
             label="Moderator"
             value={f.moderatorId}
             onChange={(moderatorId) => patch({ moderatorId })}
-            trigger={f.moderatorId ? (moderator(f.moderatorId)?.short ?? "Moderator") : "Moderator"}
+            trigger={f.moderatorId ? (mods.find(f.moderatorId)?.short ?? "Moderator") : "Moderator"}
             className="w-auto min-w-[130px]"
             menuClassName="w-[280px]"
             align="end"
             searchPlaceholder="Search moderators"
             options={[
               { value: "", label: "Everyone", count: data?.moderatorCounts[""] },
-              ...MODERATORS.map((m, i) => ({
+              ...mods.list.map((m, i) => ({
                 value: m.id,
-                label: m.id === ME_ID ? `${m.name} (you)` : m.name,
+                label: m.id === mods.meId ? `${m.name} (you)` : m.name,
                 description: m.role,
                 count: data?.moderatorCounts[m.id] ?? 0,
                 divider: i === 0,
@@ -227,6 +233,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function LogEntryDrawer({ id, now, onClose }: { id: string | null; now: number; onClose: () => void }) {
   const { data: e, isPending } = useLogEntry(id);
+  const mods = useModerators();
+  const nameOf: NameOf = (who) => mods.find(who)?.name ?? "";
   const style = e ? ACTION_STYLE[e.action] : null;
   return (
     <Dialog open={id !== null} onClose={onClose} label="Log entry" placement="right" className="max-w-[520px]">
@@ -252,16 +260,16 @@ function LogEntryDrawer({ id, now, onClose }: { id: string | null; now: number; 
             </div>
             <p className={cn("flex items-center gap-2 rounded-lg px-3.5 py-2.5 text-xs", style.danger ? "bg-danger-soft text-danger" : "bg-surface-page text-ink-muted")}>
               <Lock className="size-3.5 shrink-0" aria-hidden />
-              This record cannot be edited or deleted by anyone, including Ifedayo.
+              This record cannot be edited or deleted by anyone, including the Owner.
             </p>
             <section className="rounded-xl border border-line px-4 py-2">
               <h3 className="py-2 text-sm font-medium">The record</h3>
               {e.ref && <Row label={e.ref.startsWith("SIG") ? "Signal" : "Case"}>{e.ref}</Row>}
               {e.subject !== e.ref && <Row label="Subject">{e.subject}</Row>}
-              <Row label="Moderator">{moderator(e.moderatorId)?.name ?? "Unknown"}</Row>
+              <Row label="Moderator">{mods.find(e.moderatorId)?.name ?? "Unknown"}</Row>
               <Row label="Reason">{e.reason}</Row>
               <Row label="Outcome">{e.outcome}</Row>
-              {e.approvedById && <Row label="Approved by">{moderator(e.approvedById)?.name}</Row>}
+              {e.approvedById && <Row label="Approved by">{mods.find(e.approvedById)?.name}</Row>}
               <Row label="When">{dateTimeWat(e.at)}</Row>
               {e.action === "unmask" && (
                 <Row label="Member revealed">
@@ -281,7 +289,7 @@ function LogEntryDrawer({ id, now, onClose }: { id: string | null; now: number; 
           variant="outline"
           disabled={!e}
           leftIcon={<Download className="size-4" aria-hidden />}
-          onClick={() => e && download(`${e.id}.csv`, toCsv([e]))}
+          onClick={() => e && download(`${e.id}.csv`, toCsv([e], nameOf))}
         >
           Export this entry
         </Button>

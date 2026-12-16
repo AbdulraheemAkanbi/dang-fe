@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import type { CalendarEvent } from "../types";
+import { useDashboardCalendar } from "../hooks/use-dashboard";
 import { AvatarStack } from "./avatar-stack";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -42,10 +42,12 @@ function monthGrid(year: number, month: number): Date[] {
   return Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12));
 }
 
-export function CalendarCard({ events }: { events: CalendarEvent[] | undefined }) {
+/** Published events of the month on screen (`/admin/dashboard/calendar`). */
+export function CalendarCard() {
   const today = new Date();
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() });
   const [selected, setSelected] = useState(dayKey(today));
+  const { data: events } = useDashboardCalendar(`${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}`);
 
   const days = useMemo(() => monthGrid(cursor.year, cursor.month), [cursor]);
   const eventDays = useMemo(() => new Set(events?.map((e) => dayKey(new Date(e.startsAt)))), [events]);
@@ -139,7 +141,7 @@ export function CalendarCard({ events }: { events: CalendarEvent[] | undefined }
           Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-[62px] rounded-lg" />)
         ) : upcoming.length === 0 ? (
           <p className="rounded-lg bg-surface-page px-3 py-6 text-center text-xs text-ink-subtle">
-            No upcoming events from this day.
+            No more events this month from this day.
           </p>
         ) : (
           upcoming.map((event, i) => (
