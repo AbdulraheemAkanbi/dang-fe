@@ -128,11 +128,20 @@ export interface PageInfo {
   totalPages: number;
 }
 
+/**
+ * The API's list shape is `{ items, page, pageSize, total, totalPages, hasNext, hasPrevious }`
+ * (documented on `/spaces`); the `meta.*` / `pagination.*` spellings are kept as fallbacks.
+ * Without a total, `hasNext` still opens the next page so the table never stops at page 1.
+ */
 export function pageInfo(v: unknown, count: number): PageInfo {
-  const page = num(v, "page", "meta.page", "pagination.page") ?? 1;
-  const pageSize = num(v, "pageSize", "limit", "meta.pageSize", "meta.limit", "pagination.pageSize") ?? Math.max(count, 1);
-  const totalItems = num(v, "total", "totalItems", "count", "meta.total", "meta.totalItems", "pagination.total") ?? count;
-  const totalPages = num(v, "totalPages", "meta.totalPages", "pagination.totalPages") ?? Math.max(1, Math.ceil(totalItems / pageSize));
+  const page = num(v, "page", "meta.page", "pagination.page", "currentPage") ?? 1;
+  const pageSize = num(v, "pageSize", "limit", "perPage", "meta.pageSize", "meta.limit", "pagination.pageSize", "pagination.limit") ?? Math.max(count, 1);
+  const total = num(v, "total", "totalItems", "totalCount", "count", "meta.total", "meta.totalItems", "meta.totalCount", "pagination.total", "pagination.totalItems", "pagination.totalCount");
+  const hasNext = bool(v, "hasNext", "hasMore", "meta.hasNext", "pagination.hasNext");
+  const totalPages =
+    num(v, "totalPages", "pageCount", "meta.totalPages", "pagination.totalPages") ??
+    (total !== undefined ? Math.max(1, Math.ceil(total / pageSize)) : hasNext ? page + 1 : page);
+  const totalItems = total ?? (page - 1) * pageSize + count + (hasNext ? 1 : 0);
   return { page, pageSize, totalItems, totalPages };
 }
 
@@ -454,11 +463,13 @@ export function toSignal(v: unknown): CrisisSignal {
 export interface SignalPage {
   items: CrisisSignal[];
   counts: Partial<Record<CrisisStatus, number>>;
+  totalPages: number;
 }
 
 export const signalListSchema = z.unknown().transform((v): SignalPage => {
   const counts = countsOf(facet(v, "tabs", "tabCounts", "counts"), (k) => crisisStatus(k));
-  return { items: rows(v, "signals").map(toSignal), counts };
+  const items = rows(v, "signals").map(toSignal);
+  return { items, counts, totalPages: pageInfo(v, items.length).totalPages };
 });
 
 export const signalSchema = z.unknown().transform((v) => toSignal(body(v)));

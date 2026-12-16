@@ -5,23 +5,46 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { SERVICE_CATEGORIES } from "../data/mock";
-import { useAddService, useDeleteService, useMergeServices, useOfficialServices, useUpdateService } from "../hooks/use-directory";
+import {
+  useAddService,
+  useDeleteService,
+  useMakeOfficial,
+  useMergeServices,
+  useOfficialServices,
+  useRetireService,
+  useUnretireService,
+  useUpdateService,
+} from "../hooks/use-directory";
 import type { Service } from "../types";
-import { DecisionDialog, FieldLabel } from "./shared";
+import { DecisionDialog, FieldLabel, useFilterOptions } from "./shared";
 
 const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
 export const numberWord = (n: number) => WORDS[n] ?? String(n);
 const capital = (s: string) => `${s[0]?.toUpperCase() ?? ""}${s.slice(1)}`;
 const businesses = (n: number) => `${n} ${n === 1 ? "business" : "businesses"}`;
-const CATEGORY_OPTIONS = SERVICE_CATEGORIES.map((c) => ({ value: c, label: c }));
+
+/** Categories are free text on the API: type a new one or pick one already in use. */
+function CategoryInput({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const { categories } = useFilterOptions();
+  return (
+    <>
+      <Input id={id} value={value} maxLength={40} list={`${id}-list`} placeholder="e.g. Beauty" onChange={(e) => onChange(e.target.value)} />
+      <datalist id={`${id}-list`}>
+        {categories.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+    </>
+  );
+}
 
 export function AddServiceDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToastStore((s) => s.push);
   const add = useAddService();
   const [name, setName] = useState("");
-  const [category, setCategory] = useState(SERVICE_CATEGORIES[0] ?? "");
+  const [category, setCategory] = useState("");
   const [error, setError] = useState("");
   const close = () => {
     setName("");
@@ -36,7 +59,7 @@ export function AddServiceDialog({ open, onClose }: { open: boolean; onClose: ()
       title="Add an official service"
       description="It appears in the list members pick from when they build a business profile, and becomes something people can search and match on."
       confirmLabel="Add it"
-      confirmDisabled={name.trim().length < 2}
+      confirmDisabled={name.trim().length < 2 || category.trim().length < 2}
       loading={add.isPending}
       onCancel={close}
       onConfirm={() =>
@@ -47,7 +70,10 @@ export function AddServiceDialog({ open, onClose }: { open: boolean; onClose: ()
               toast({ tone: "success", title: "Service added", description: `${s.name} · ${s.category}` });
               close();
             },
-            onError: (e) => setError(e instanceof Error ? e.message : "Couldn’t add it."),
+            onError: (e) => {
+              setError(errorMessage(e));
+              toast({ tone: "error", title: "Couldn’t add the service", description: errorMessage(e) });
+            },
           }
         )
       }
@@ -59,6 +85,7 @@ export function AddServiceDialog({ open, onClose }: { open: boolean; onClose: ()
           value={name}
           invalid={Boolean(error)}
           placeholder="e.g. Bridal makeup"
+          maxLength={40}
           onChange={(e) => {
             setName(e.target.value);
             setError("");
@@ -68,7 +95,7 @@ export function AddServiceDialog({ open, onClose }: { open: boolean; onClose: ()
       </div>
       <div>
         <FieldLabel htmlFor="svc-category">Category</FieldLabel>
-        <Select id="svc-category" value={category} onChange={(e) => setCategory(e.target.value)} options={CATEGORY_OPTIONS} />
+        <CategoryInput id="svc-category" value={category} onChange={setCategory} />
       </div>
     </DecisionDialog>
   );
@@ -80,6 +107,9 @@ type Kind = "rename" | "move" | "mergeInto" | "retire" | "delete" | "official" |
 export function useServiceActions(opts: { onMerged?: () => void } = {}) {
   const toast = useToastStore((s) => s.push);
   const update = useUpdateService();
+  const official_ = useMakeOfficial();
+  const retire = useRetireService();
+  const unretire = useUnretireService();
   const merge = useMergeServices();
   const del = useDeleteService();
   const [open, setOpen] = useState<{ kind: Kind; items: Service[] } | null>(null);
@@ -91,11 +121,13 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
     const s = items[0];
     if (!s) return;
     setOpen({ kind, items });
-    setText(kind === "rename" ? s.name : kind === "merge" ? ([...items].sort((a, b) => b.uses - a.uses)[0]?.name ?? s.name) : "");
+    setText(kind === "rename" || kind === "official" ? s.name : kind === "merge" ? ([...items].sort((a, b) => b.uses - a.uses)[0]?.name ?? s.name) : "");
     setValue(kind === "move" || kind === "official" ? s.category : kind === "merge" ? ([...items].sort((a, b) => b.uses - a.uses)[0]?.id ?? s.id) : "");
   };
   const close = () => setOpen(null);
-  const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: e instanceof Error ? e.message : "Please try again." });
+  const fail = (e: unknown) => toast({ tone: "error", title: "Couldn’t complete that", description: errorMessage(e) });
+  const unretireNow = (x: Service) =>
+    unretire.mutate(x.id, { onSuccess: () => toast({ tone: "success", title: "Back in the list", description: `Members can pick ${x.name} again` }), onError: fail });
   const ok = (title: string, description?: string) => {
     close();
     toast({ tone: "success", title, description });
@@ -121,11 +153,11 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         confirmDisabled={text.trim().length < 2 || text.trim() === s.name}
         loading={update.isPending}
         onCancel={close}
-        onConfirm={() => update.mutate({ id: s.id, name: text }, { onSuccess: (n) => ok("Renamed", `${s.name} is now ${n.name}`), onError: fail })}
+        onConfirm={() => update.mutate({ id: s.id, name: text }, { onSuccess: () => ok("Renamed", `${s.name} is now ${text.trim()}`), onError: fail })}
       >
         <div>
           <FieldLabel htmlFor="svc-rename">Name</FieldLabel>
-          <Input id="svc-rename" value={text} onChange={(e) => setText(e.target.value)} />
+          <Input id="svc-rename" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} />
         </div>
       </DecisionDialog>
 
@@ -136,14 +168,14 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         title={`Move ${s.name}`}
         description="Categories group services in the picker and in the Category filter. Businesses using it are not affected."
         confirmLabel="Move it"
-        confirmDisabled={value === s.category}
+        confirmDisabled={value.trim().length < 2 || value.trim() === s.category}
         loading={update.isPending}
         onCancel={close}
-        onConfirm={() => update.mutate({ id: s.id, category: value }, { onSuccess: () => ok("Moved", `${s.name} is now under ${value}`), onError: fail })}
+        onConfirm={() => update.mutate({ id: s.id, category: value }, { onSuccess: () => ok("Moved", `${s.name} is now under ${value.trim()}`), onError: fail })}
       >
         <div>
           <FieldLabel htmlFor="svc-move">Category</FieldLabel>
-          <Select id="svc-move" value={value} onChange={(e) => setValue(e.target.value)} options={CATEGORY_OPTIONS} />
+          <CategoryInput id="svc-move" value={value} onChange={setValue} />
         </div>
       </DecisionDialog>
 
@@ -160,8 +192,8 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         onConfirm={() =>
           target &&
           merge.mutate(
-            { ids: [s.id, target.id], keepId: target.id, name: target.name },
-            { onSuccess: (r) => ok("Merged", `${capital(businesses(r.moved))} moved onto ${r.service.name}`), onError: fail }
+            { ids: [s.id, target.id], keepId: target.id },
+            { onSuccess: (r) => ok("Merged", `${capital(businesses(r.moved ?? s.uses))} moved onto ${target.name}`), onError: fail }
           )
         }
       >
@@ -184,9 +216,9 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         title={`Retire ${s.name}?`}
         description={`Members can no longer pick it. The ${businesses(s.uses)} that already use it keep it on their profile until they edit it.`}
         confirmLabel="Retire it"
-        loading={update.isPending}
+        loading={retire.isPending}
         onCancel={close}
-        onConfirm={() => update.mutate({ id: s.id, status: "retired" }, { onSuccess: () => ok("Retired", `${s.name} is no longer in the list`), onError: fail })}
+        onConfirm={() => retire.mutate(s.id, { onSuccess: () => ok("Retired", `${s.name} is no longer in the list. Find it under Retired`), onError: fail })}
       />
 
       <DecisionDialog
@@ -209,13 +241,23 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         title={`Make ${s.name} official?`}
         description="It joins the list every member picks from, and becomes something people can search and match on."
         confirmLabel="Make it official"
-        loading={update.isPending}
+        confirmDisabled={text.trim().length < 2 || value.trim().length < 2}
+        loading={official_.isPending}
         onCancel={close}
-        onConfirm={() => update.mutate({ id: s.id, status: "official", category: value }, { onSuccess: () => ok("Now official", `${s.name} · ${value}`), onError: fail })}
+        onConfirm={() =>
+          official_.mutate(
+            { id: s.id, name: text.trim() !== s.name ? text : undefined, category: value.trim() !== s.category ? value : undefined },
+            { onSuccess: () => ok("Now official", `${text.trim()} · ${value.trim()}`), onError: fail }
+          )
+        }
       >
         <div>
+          <FieldLabel htmlFor="svc-official-name">Name</FieldLabel>
+          <Input id="svc-official-name" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} />
+        </div>
+        <div>
           <FieldLabel htmlFor="svc-official">Category</FieldLabel>
-          <Select id="svc-official" value={value} onChange={(e) => setValue(e.target.value)} options={CATEGORY_OPTIONS} />
+          <CategoryInput id="svc-official" value={value} onChange={setValue} />
         </div>
       </DecisionDialog>
 
@@ -245,11 +287,11 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         onConfirm={() =>
           keep &&
           merge.mutate(
-            { ids: items.map((x) => x.id), keepId: keep.id, name: text },
+            { ids: items.map((x) => x.id), keepId: keep.id, name: text.trim() !== keep.name ? text : undefined },
             {
-              onSuccess: (r) => {
+              onSuccess: () => {
                 close();
-                toast({ tone: "success", icon: Combine, title: "Services merged", description: `${capital(businesses(total))} moved to ${r.service.name}` });
+                toast({ tone: "success", icon: Combine, title: "Services merged", description: `${capital(businesses(total))} moved to ${text.trim() || keep.name}` });
                 opts.onMerged?.();
               },
               onError: fail,
@@ -279,12 +321,12 @@ export function useServiceActions(opts: { onMerged?: () => void } = {}) {
         </fieldset>
         <div>
           <FieldLabel htmlFor="svc-merge-name">The name members will see</FieldLabel>
-          <Input id="svc-merge-name" value={text} onChange={(e) => setText(e.target.value)} />
+          <Input id="svc-merge-name" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} />
           <p className="mt-1.5 text-xs text-ink-subtle">{capital(numberWord(total))} {total === 1 ? "business moves" : "businesses move"} onto this name. Their profiles update by themselves.</p>
         </div>
       </DecisionDialog>
     </>
   ) : null;
 
-  return { start, dialogs };
+  return { start, unretire: unretireNow, dialogs };
 }

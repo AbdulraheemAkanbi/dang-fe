@@ -6,14 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
+import { errorMessage } from "@/services/core/api-error";
 import { useToastStore } from "@/stores/toast-store";
-import { PROVIDER_LABEL } from "../data/mock";
+import { PROVIDER_LABEL } from "../labels";
 import {
   useActivePlans,
   useCancelSubscription,
   useChangeSubscriptionPlan,
 } from "../hooks/use-payments";
-import type { CancelTiming, ChangeTiming, Subscription } from "../types";
+import type { BillingInterval, CancelTiming, Plan, Subscription } from "../types";
 import { formatAmount, formatDate, formatDayMonth } from "./shared";
 
 function RadioCard<T extends string>({
@@ -81,15 +82,15 @@ export function CancelSubscriptionDialog({
             onSuccess: () => {
               toast({
                 tone: "success",
-                title: timing === "immediately" ? "Subscription cancelled" : "Cancellation scheduled",
+                title: timing === "now" ? "Subscription cancelled" : "Cancellation scheduled",
                 description:
-                  timing === "immediately"
+                  timing === "now"
                     ? `${sub.customer.name}’s paid access has ended.`
                     : `${firstName(sub.customer.name)} keeps access until ${endDate}.`,
               });
               onClose();
             },
-            onError: () => toast({ tone: "error", title: "Couldn’t cancel the subscription", description: "Please try again." }),
+            onError: (err) => toast({ tone: "error", title: "Couldn’t cancel the subscription", description: errorMessage(err) }),
           });
         }}
       >
@@ -115,11 +116,11 @@ export function CancelSubscriptionDialog({
           />
           <RadioCard
             name="cancel-timing"
-            value="immediately"
-            checked={timing === "immediately"}
+            value="now"
+            checked={timing === "now"}
             onChange={setTiming}
             title="Immediately"
-            detail="Paid-tier access ends now. This does not issue a refund — start one separately if needed."
+            detail={`Paid-tier access ends now. This does not issue a refund — start one separately if needed.${sub.provider === "stripe" ? " Stripe cancels it too." : ""}`}
           />
         </fieldset>
         <div className="mt-7 flex flex-wrap justify-end gap-3">
@@ -135,6 +136,12 @@ export function CancelSubscriptionDialog({
   );
 }
 
+/** A plan's price for a cycle, in the subscription's currency when it has one. */
+function priceOf(p: Plan, cycle: BillingInterval, currency: Subscription["currency"]) {
+  const match = p.prices.find((x) => x.cycle === cycle && x.currency === currency) ?? p.prices.find((x) => x.cycle === cycle);
+  return match;
+}
+
 export function ChangePlanDialog({
   sub,
   open,
@@ -145,16 +152,17 @@ export function ChangePlanDialog({
   onClose: () => void;
 }) {
   const { data: plans } = useActivePlans(open);
-  const options = (plans ?? []).filter((p) => p.id !== sub.planId);
   const [planId, setPlanId] = useState("");
-  const [timing, setTiming] = useState<ChangeTiming>("next_renewal");
+  const [cycle, setCycle] = useState<BillingInterval>(sub.interval);
+  const options = (plans ?? []).filter((p) => priceOf(p, cycle, sub.currency) && (p.id !== sub.planId || cycle !== sub.interval));
   const change = useChangeSubscriptionPlan(sub.id);
   const toast = useToastStore((s) => s.push);
-  const target = options.find((p) => p.id === planId);
+  const target = (plans ?? []).find((p) => p.id === planId);
+  const targetPrice = target ? priceOf(target, cycle, sub.currency) : undefined;
   const renewal = sub.nextRenewalAt ?? sub.periodEnd;
-  const targetPrice = target
-    ? `${formatAmount(target.monthlyPrice ?? target.annualPrice ?? 0, target.currency)} / ${target.monthlyPrice !== undefined ? "month" : "year"}`
-    : "";
+  const stripe = sub.provider === "stripe";
+  const switching = cycle !== sub.interval;
+  const label = (c: BillingInterval) => (c === "monthly" ? "month" : "year");
 
   return (
     <Dialog open={open} onClose={onClose} label="Change plan" placement="center" dismissible={!change.isPending} className="w-full max-w-[640px]">
@@ -164,20 +172,22 @@ export function ChangePlanDialog({
           e.preventDefault();
           if (!target) return;
           change.mutate(
-            { planId: target.id, timing },
+            { planId: target.id, cycle: switching ? cycle : undefined },
             {
-              onSuccess: () => {
+              onSuccess: (r) => {
+                const adj = r.adjustment;
                 toast({
                   tone: "success",
-                  title: timing === "now" ? "Plan changed" : "Plan change scheduled",
-                  description:
-                    timing === "now"
-                      ? `${sub.customer.name} is now on ${target.name}.`
-                      : `${target.name} starts on ${formatDate(renewal)}.`,
+                  title: r.pending ? "Plan change sent to Stripe" : "Plan changed",
+                  description: r.pending
+                    ? `${target.name} applies when Stripe confirms it.`
+                    : adj
+                      ? `${sub.customer.name} is now on ${target.name}. ${adj > 0 ? `${formatAmount(adj, r.currency ?? sub.currency)} is added to` : `A ${formatAmount(-adj, r.currency ?? sub.currency)} credit comes off`} the next renewal.`
+                      : `${sub.customer.name} is now on ${target.name}.`,
                 });
                 onClose();
               },
-              onError: () => toast({ tone: "error", title: "Couldn’t change the plan", description: "Please try again." }),
+              onError: (err) => toast({ tone: "error", title: "Couldn’t change the plan", description: errorMessage(err) }),
             }
           );
         }}
@@ -187,45 +197,51 @@ export function ChangePlanDialog({
         </span>
         <h2 className="mt-5 font-heading text-[22px] font-medium">Change {firstName(sub.customer.name)}’s plan</h2>
         <p className="mt-1.5 text-sm leading-6 text-ink-muted">
-          Currently on {sub.planName} • {formatAmount(sub.amount, sub.currency)} / {per(sub)}.
+          Currently on {sub.planName} • {formatAmount(sub.amount, sub.currency)} / {per(sub)} • {PROVIDER_LABEL[sub.provider]}.
         </p>
+        <fieldset className="mt-5 space-y-3">
+          <legend className="mb-2 text-[13px] font-medium text-ink">Billing</legend>
+          <RadioCard
+            name="change-cycle"
+            value={sub.interval}
+            checked={cycle === sub.interval}
+            onChange={setCycle}
+            title={`Keep paying ${sub.interval === "monthly" ? "monthly" : "yearly"}`}
+            detail={stripe ? "Stripe switches the price and prorates the difference." : `New access applies now; the price difference for the rest of this period is added to the ${formatDate(renewal)} renewal (or credited when moving down).`}
+          />
+          <RadioCard
+            name="change-cycle"
+            value={sub.interval === "monthly" ? "annual" : "monthly"}
+            checked={switching}
+            onChange={setCycle}
+            title={`Switch to ${sub.interval === "monthly" ? "yearly" : "monthly"}`}
+            detail={stripe ? "The billing period restarts today and Stripe invoices now." : `The new cycle starts at the next renewal • ${formatDate(renewal)}.`}
+          />
+        </fieldset>
         <label className="mt-5 block text-[13px] font-medium text-ink">
           New plan
           <Select
             className="mt-2"
-            value={planId}
+            value={options.some((p) => p.id === planId) ? planId : ""}
             onChange={(e) => setPlanId(e.target.value)}
-            placeholder={plans ? "Choose a plan" : "Loading plans…"}
-            options={options.map((p) => ({
-              value: p.id,
-              label: `${p.name} — ${formatAmount(p.monthlyPrice ?? p.annualPrice ?? 0, p.currency)} / ${p.monthlyPrice !== undefined ? "mo" : "yr"}`,
-            }))}
+            placeholder={plans ? (options.length ? "Choose a plan" : "No other plan has this billing") : "Loading plans…"}
+            options={options.map((p) => {
+              const price = priceOf(p, cycle, sub.currency)!;
+              return { value: p.id, label: `${p.name}${p.id === sub.planId ? " (same plan)" : ""} — ${formatAmount(price.amount, price.currency)} / ${label(cycle)}` };
+            })}
           />
         </label>
-        <fieldset className="mt-5 space-y-3">
-          <legend className="mb-2 text-[13px] font-medium text-ink">When should it change?</legend>
-          <RadioCard
-            name="change-timing"
-            value="next_renewal"
-            checked={timing === "next_renewal"}
-            onChange={setTiming}
-            title={`At the next renewal • ${formatDate(renewal)}`}
-            detail={`Keeps ${sub.planName} until then${target ? `, then renews on ${target.name} at ${targetPrice}` : ""}.`}
-          />
-          <RadioCard
-            name="change-timing"
-            value="now"
-            checked={timing === "now"}
-            onChange={setTiming}
-            title="Now"
-            detail="Switches access today and starts a new billing period. No automatic proration or refund."
-          />
-        </fieldset>
+        {target && targetPrice && (
+          <p className="mt-3 text-xs text-ink-muted">
+            Renews on {target.name} at {formatAmount(targetPrice.amount, targetPrice.currency)} / {label(cycle)}.
+            {stripe && " Access and price update once Stripe confirms."}
+          </p>
+        )}
         <div className="mt-7 flex flex-wrap justify-end gap-3">
           <Button variant="outline" size="lg" onClick={onClose} disabled={change.isPending}>
             Cancel
           </Button>
-          <Button type="submit" size="lg" loading={change.isPending} disabled={!target}>
+          <Button type="submit" size="lg" loading={change.isPending} disabled={!target || !options.some((p) => p.id === planId)}>
             Change plan
           </Button>
         </div>

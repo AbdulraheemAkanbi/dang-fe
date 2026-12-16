@@ -1,26 +1,16 @@
-export type NotificationCategory = "members" | "payments" | "learning-hub" | "spaces" | "events";
+import type { ActivityTab } from "@/services/inbox.service";
 
-export interface AppNotification {
-  id: string;
-  category: NotificationCategory;
-  title: string;
-  body: string;
-  createdAt: string;
-  read: boolean;
-}
+/** Where an item's link points; picks its icon and colour (the API has no category). */
+export type NotificationArea = "members" | "payments" | "learning-hub" | "spaces" | "events" | "moderation" | "support" | "general";
 
 export type NotificationSort = "newest" | "oldest";
 
 export interface NotificationFilters {
-  category: NotificationCategory | "all";
+  /** The feed's activity tab ("activity" = All). */
+  tab: ActivityTab;
   search: string;
-  sort: NotificationSort;
-}
-
-export interface NotificationList {
-  items: AppNotification[];
-  /** Unread counts per category (search applied, category filter not). */
-  unread: Record<NotificationCategory | "all", number>;
+  unreadOnly: boolean;
+  page: number;
 }
 
 export interface NotificationPreferences {

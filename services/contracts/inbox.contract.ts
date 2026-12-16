@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Inbox, InboxFilter, InboxIcon, InboxItem, InboxKind, SearchGroup, SearchResults, UrgentItem, UrgentKind } from "@/features/account/types";
-import { at, body, bool, isObj, num, rows, str } from "./moderation.contract";
+import { at, body, bool, isObj, num, pageInfo, rows, str } from "./moderation.contract";
 
 /**
  * Shapes for `/admin/inbox*`, `/admin/urgent` and `/admin/search`. Swagger documents the query
@@ -13,12 +13,70 @@ const iso = (o: unknown, ...paths: string[]) => str(o, ...paths) ?? new Date(0).
 /** The API's tab names. */
 export const TAB_CODE: Record<InboxFilter, "all" | "mentions" | "assigned" | "replies"> = { all: "all", mention: "mentions", assigned: "assigned", reply: "replies" };
 
+/**
+ * The API's links are its own dashboard paths (`/admin/events/:id`, `/admin/spaces/:id`, …, seen
+ * live Dec 2026). These map them onto this app's routes; the first match wins. Paths without
+ * `/admin` are taken as they are.
+ */
+const ROUTES: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/^\/admin\/members\/([^/]+)/, (m) => `/members/${m[1]}`],
+  [/^\/admin\/members\/?$/, () => "/members"],
+  [/^\/admin\/events\/?/, () => "/events/all"],
+  [/^\/admin\/spaces\/([^/]+)/, (m) => `/community/spaces/${m[1]}`],
+  [/^\/admin\/spaces\/?$/, () => "/community/spaces"],
+  [/^\/admin\/learning\/courses\/([^/]+)/, (m) => `/learning-hub/courses/${m[1]}`],
+  [/^\/admin\/learning/, () => "/learning-hub"],
+  [/^\/admin\/moderation\/cases\/([^/]+)/, (m) => `/community/moderation/reports/${m[1]}`],
+  [/^\/admin\/moderation\/crisis\/([^/]+)/, (m) => `/community/moderation/crisis/${m[1]}`],
+  [/^\/admin\/moderation\/crisis/, () => "/community/moderation/crisis"],
+  [/^\/admin\/moderation\/review\/([^/]+)/, (m) => `/community/moderation/anonymous/${m[1]}`],
+  [/^\/admin\/moderation\/(review|anonymous)/, () => "/community/moderation/anonymous"],
+  [/^\/admin\/moderation/, () => "/community/moderation"],
+  [/^\/admin\/support\/tickets\/([^/]+)/, (m) => `/communications/support/${m[1]}`],
+  [/^\/admin\/support/, () => "/communications/support"],
+  [/^\/admin\/announcements/, () => "/communications"],
+  [/^\/admin\/help/, () => "/communications/help"],
+  [/^\/admin\/payments\/subscribers\/([^/]+)/, (m) => `/payments/subscribers/${m[1]}`],
+  [/^\/admin\/payments\/plans\/([^/]+)/, (m) => `/payments/plans/${m[1]}`],
+  [/^\/admin\/payments\/transactions/, () => "/payments/transactions"],
+  [/^\/admin\/payments/, () => "/payments"],
+  [/^\/admin\/directory\/(businesses|verifications)\/([^/]+)/, (m) => `/directory/${m[2]}${m[1] === "verifications" ? "?from=verification" : ""}`],
+  [/^\/admin\/directory\/services/, () => "/directory/services"],
+  [/^\/admin\/directory/, () => "/directory"],
+  [/^\/admin\/content\/([^/]+)/, (m) => `/content/${m[1]}`],
+  [/^\/admin\/content/, () => "/content"],
+  [/^\/admin\/inner-circle\/meetings/, () => "/community/inner-circle/meetings"],
+  [/^\/admin\/inner-circle\/members/, () => "/community/inner-circle/members"],
+  [/^\/admin\/inner-circle/, () => "/community/inner-circle"],
+  [/^\/admin\/rewards\/challenges/, () => "/leaderboard/challenges"],
+  [/^\/admin\/rewards/, () => "/leaderboard"],
+  [/^\/admin\/lifestyle/, () => "/commerce/lifestyle"],
+  [/^\/admin\/settings\/(admin-users|admins|invites)/, () => "/settings/admins"],
+  [/^\/admin\/(settings\/safety|safety)/, () => "/settings/safety"],
+  [/^\/admin\/(audit-log|settings\/audit)/, () => "/settings/audit"],
+  [/^\/admin\/data/, () => "/settings/data"],
+  [/^\/admin\/settings/, () => "/settings"],
+  [/^\/admin\/?$/, () => "/dashboard"],
+];
+
+export function appPath(path: string): string {
+  if (!path.startsWith("/admin")) return path;
+  for (const [re, to] of ROUTES) {
+    const m = path.match(re);
+    if (m) return to(m);
+  }
+  return "/dashboard";
+}
+
 /** A dashboard link, kept to an in-app path so `router.push` never leaves the panel. */
 export function linkOf(o: unknown, fallback = "/"): string {
   const raw = str(o, "link", "href", "url", "path") ?? fallback;
   try {
     const u = new URL(raw, "http://x");
-    return u.origin === "http://x" || typeof window === "undefined" || u.origin === window.location.origin ? `${u.pathname}${u.search}${u.hash}` : fallback;
+    if (u.origin !== "http://x" && typeof window !== "undefined" && u.origin !== window.location.origin) return fallback;
+    const mapped = appPath(u.pathname);
+    // A mapped path may carry its own query (`?from=verification`); keep the link's otherwise.
+    return mapped.includes("?") ? mapped : `${mapped}${u.search}${u.hash}`;
   } catch {
     return fallback;
   }
@@ -48,6 +106,7 @@ export function toInboxItem(v: unknown): InboxItem {
   return {
     id: str(v, "id") ?? "",
     kind,
+    area: str(v, "area")?.toUpperCase(),
     icon: iconOf(v, kind),
     title: str(v, "title", "headline", "summary", "text") ?? "",
     detail: str(v, "detail", "body", "excerpt", "description", "subtitle", "preview") ?? "",
@@ -67,15 +126,18 @@ export const feedSchema = z.unknown().transform((v): Omit<Inbox, "now"> => {
   };
   const counts = {} as Inbox["counts"];
   for (const [f, code] of Object.entries(TAB_CODE) as [InboxFilter, string][]) counts[f] = unreadOf(code) ?? items.filter((i) => !i.read && (f === "all" || i.kind === f)).length;
-  return { items, counts, unread: counts.all, total: num(o, "total", "meta.total") ?? items.length };
+  const p = pageInfo(o, items.length);
+  const tabUnread: Record<string, number> = {};
+  if (isObj(tabs)) for (const [code, t] of Object.entries(tabs)) tabUnread[code] = (isObj(t) ? num(t, "unread", "unreadCount") : num(tabs, code)) ?? 0;
+  return { items, counts, unread: counts.all, total: p.totalItems, page: p.page, totalPages: p.totalPages, tabUnread };
 });
 
 /** `/admin/inbox`: what is assigned to me and my unread count. */
 export const inboxSummarySchema = z.unknown().transform((v) => {
   const o = body(v);
   return {
-    unread: num(o, "unread", "unreadCount", "feed.unread", "inbox.unread") ?? 0,
-    assigned: num(o, "assigned.total", "assignedCount") ?? rows(o, "cases").length + rows(o, "signals", "crisisSignals").length,
+    unread: num(o, "unreadNotifications", "unread", "unreadCount", "feed.unread", "inbox.unread") ?? 0,
+    assigned: num(o, "assigned.total", "assignedCount") ?? rows(o, "assignedCases", "cases").length + rows(o, "assignedSignals", "signals", "crisisSignals").length,
   };
 });
 

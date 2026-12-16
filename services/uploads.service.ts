@@ -15,7 +15,8 @@ export type UploadPurpose =
   | "BRANDING_IMAGE"
   | "SUPPORT_ATTACHMENT"
   | "CHALLENGE_COVER"
-  | "BADGE_IMAGE";
+  | "BADGE_IMAGE"
+  | "PLAN_ICON";
 
 /**
  * `POST /uploads` → PUT the bytes to the presigned URL (with exactly the headers returned) →

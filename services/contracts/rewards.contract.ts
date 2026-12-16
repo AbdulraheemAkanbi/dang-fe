@@ -248,7 +248,7 @@ export const overviewSchema = z.unknown().transform((v): RewardsOverview => {
         const node = at(quick ?? o, k);
         return [{ id, label: l, value: num(quick ?? o, k) ?? 0, change: (isObj(node) ? num(node, "change", "changePercent") : undefined) ?? 0 }];
       });
-  const you = at(o, "you") ?? at(o, "me");
+  const you = at(o, "yourPosition") ?? at(o, "you") ?? at(o, "me");
   return {
     totalPoints: trendOf(stats, "pointsAwarded", label).value ? trendOf(stats, "pointsAwarded", label) : trendOf(stats, "totalPointsAwarded", label),
     activeChallenges: trendOf(stats, "activeChallenges", label),
@@ -257,8 +257,9 @@ export const overviewSchema = z.unknown().transform((v): RewardsOverview => {
     engagement,
     quickStats,
     topChallenges: rows(o, "topChallenges").map(toChallenge),
-    topMembers: rows(o, "topMembers").map((m, i) => toLeader(m, i)),
-    you: isObj(you) ? { rank: num(you, "rank", "position") ?? 0, of: num(you, "of", "total") ?? 0, points: num(you, "points") ?? 0 } : undefined,
+    topMembers: rows(o, "topMembersThisMonth", "topMembers").map((m, i) => toLeader(m, i)),
+    // `yourPosition` is null when the signed-in admin has no points.
+    you: isObj(you) ? { rank: num(you, "rank", "position") ?? 0, of: num(you, "totalRanked", "of", "total") ?? 0, points: num(you, "points") ?? 0 } : undefined,
     updatedAt: str(o, "updatedAt", "generatedAt"),
   };
 });
@@ -312,4 +313,28 @@ export function toHistory(v: unknown, i = 0): PointsHistoryItem {
 export const historySchema = z.unknown().transform((v): HistoryList => {
   const items = rows(v, "items", "data").map(toHistory);
   return { items, ...pageInfo(v, items.length) };
+});
+
+/**
+ * `GET /public/leaderboard` (no sign-in): `{ period, month, leaders: [{ rank, displayName, avatarUrl, points }] }`.
+ * Members who only show their profile to followers come back as "First L." without a photo.
+ */
+export const publicLeadersSchema = z.unknown().transform((raw): { month?: string; leaders: LeaderEntry[] } => {
+  const v = body(raw);
+  const leaders = rows(at(v, "leaders") ?? at(v, "items") ?? []).map(
+    (l, i): LeaderEntry => ({
+      memberId: str(l, "userId", "id") ?? `leader-${i + 1}`,
+      name: str(l, "displayName", "name") ?? "Member",
+      username: "",
+      avatarUrl: str(l, "avatarUrl"),
+      plan: "free",
+      status: "active",
+      rank: num(l, "rank") ?? i + 1,
+      movement: 0,
+      streakDays: 0,
+      badges: [],
+      points: num(l, "points") ?? 0,
+    })
+  );
+  return { month: str(v, "month"), leaders: leaders.sort((a, b) => a.rank - b.rank) };
 });

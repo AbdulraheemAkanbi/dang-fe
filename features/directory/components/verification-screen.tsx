@@ -13,12 +13,10 @@ import { SearchInput } from "@/components/ui/search-input";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
-import { waitingDays } from "../api/directory.service";
 import { useVerificationQueue } from "../hooks/use-directory";
 import type { Business, VerificationFilters, VerificationState, WaitingFilter } from "../types";
 import { useBusinessActions } from "./business-dialogs";
-import { industryOptions } from "./businesses-screen";
-import { BusinessCell, dateShort, daysAgoLabel, WaitingPill } from "./shared";
+import { BusinessCell, dateShort, daysAgoLabel, useFilterOptions, waitingDays, WaitingPill } from "./shared";
 
 const icon = (Icon: typeof Eye) => <Icon className="size-4" aria-hidden />;
 const WAITING_LABEL: Record<WaitingFilter, string> = { any: "Any", "2": "Over 2 days", "5": "Over 5 days", "7": "Over 7 days" };
@@ -26,13 +24,14 @@ const WAITING_LABEL: Record<WaitingFilter, string> = { any: "Any", "2": "Over 2 
 export function VerificationScreen() {
   const router = useRouter();
   const actions = useBusinessActions();
+  const pickers = useFilterOptions();
   const [search, setSearch] = useState("");
   const debounced = useDebouncedValue(search, 250);
   const [f, setF] = useState<Omit<VerificationFilters, "search">>({ state: "pending", industry: "", waiting: "any", page: 1, pageSize: 10 });
   const { data, isPending } = useVerificationQueue({ ...f, search: debounced });
   const now = data?.now ?? 0;
   const patch = (p: Partial<typeof f>) => setF((x) => ({ ...x, page: 1, ...p }));
-  const href = (b: Business) => `/directory/${b.id}?from=verification`;
+  const href = (b: Business) => `/directory/${b.verification?.id || b.id}?from=verification`;
   const rejected = f.state === "rejected";
 
   const columns: DataTableColumn<Business>[] = [
@@ -137,7 +136,7 @@ export function VerificationScreen() {
             menuClassName="w-[260px]"
             align="end"
             searchPlaceholder="Search industries"
-            options={industryOptions(data?.industryCounts)}
+            options={pickers.industries}
           />
           {!rejected && (
             <OptionPicker
@@ -151,7 +150,7 @@ export function VerificationScreen() {
               options={(["any", "2", "5", "7"] as const).map((w) => ({
                 value: w,
                 label: WAITING_LABEL[w],
-                count: data?.waitingCounts[w],
+                count: w === "any" ? data?.stateCounts[f.state] : data?.waitingCounts[w],
                 divider: w === "2",
                 icon: w === "5" || w === "7" ? <span aria-hidden className={cn("size-2.5 rounded-full", w === "5" ? "bg-[#c2701f]" : "bg-danger")} /> : undefined,
               }))}
@@ -163,7 +162,7 @@ export function VerificationScreen() {
           <DataTable
             columns={columns}
             rows={data?.items ?? []}
-            getRowId={(b) => b.id}
+            getRowId={(b) => b.verification?.id || b.id}
             isLoading={isPending}
             minWidth={900}
             emptyState={

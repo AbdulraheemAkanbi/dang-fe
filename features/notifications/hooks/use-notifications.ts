@@ -1,6 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { accountKeys } from "@/features/account/hooks/use-account";
+import { inboxService, type ActivityTab } from "@/services/inbox.service";
 import { notificationsService } from "../api/notifications.service";
 import type { NotificationFilters, NotificationPreferences } from "../types";
+
+export const PAGE_SIZE = 25;
 
 export const notificationKeys = {
   all: ["notifications"] as const,
@@ -8,20 +12,43 @@ export const notificationKeys = {
   preferences: () => [...notificationKeys.all, "preferences"] as const,
 };
 
+/** `/admin/inbox/feed?tab=activity|members|…`: what's happening across DANG, with search and pages. */
 export function useNotifications(filters: NotificationFilters) {
   return useQuery({
     queryKey: notificationKeys.list(filters),
-    queryFn: () => notificationsService.list(filters),
+    queryFn: () => inboxService.activity(filters.tab, { q: filters.search, unread: filters.unreadOnly, page: filters.page, pageSize: PAGE_SIZE }),
     placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
   });
 }
 
+/** Read state is shared with the avatar Inbox and the topbar badges, so refresh both. */
+function useInvalidateInbox() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: notificationKeys.all });
+    void qc.invalidateQueries({ queryKey: accountKeys.all });
+  };
+}
+
+/** Marks these items read (one request each: the API has no bulk call). */
 export function useMarkNotificationsRead() {
-  const queryClient = useQueryClient();
+  const invalidate = useInvalidateInbox();
   return useMutation({
-    mutationFn: (ids?: string[]) => notificationsService.markRead(ids),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [...notificationKeys.all, "list"] }),
+    mutationFn: async (ids: string[]) => {
+      const results = await Promise.allSettled(ids.map((id) => inboxService.markRead(id)));
+      const failed = results.filter((r) => r.status === "rejected");
+      if (failed.length === ids.length && failed[0]) throw (failed[0] as PromiseRejectedResult).reason;
+      return { marked: ids.length - failed.length, failed: failed.length };
+    },
+    onSettled: invalidate,
   });
+}
+
+/** Marks a whole activity tab read ("activity" = every area). */
+export function useMarkAllNotificationsRead() {
+  const invalidate = useInvalidateInbox();
+  return useMutation({ mutationFn: (tab: ActivityTab = "activity") => inboxService.readAllActivity(tab), onSettled: invalidate });
 }
 
 export function useNotificationPreferences() {

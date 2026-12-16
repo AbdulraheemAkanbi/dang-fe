@@ -11,32 +11,35 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { SOURCE_LABEL } from "../data/mock";
-import type { RevenuePoint, RevenueSource } from "../types";
-import { formatAmount, SOURCE_COLOR } from "./shared";
+import { SOURCE_LABEL } from "../labels";
+import type { PayCurrency, RevenuePoint, RevenueSource } from "../types";
+import { CURRENCY_SYMBOL, formatAmount, SOURCE_COLOR } from "./shared";
 
 const AXIS_TICK = { fill: "#8b909a", fontSize: 11 } as const;
-const SOURCES: readonly RevenueSource[] = ["membership", "course", "event"];
+const SOURCES: readonly RevenueSource[] = ["membership", "course", "event", "other"];
 
 /** Round the y-axis up to a tidy step so ticks read ₦0 / ₦200K / ₦400K … */
 function ticksFor(max: number): number[] {
-  const steps = [1_000, 5_000, 10_000, 25_000, 50_000, 100_000, 200_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
+  const steps = [10, 50, 100, 250, 500, 1_000, 5_000, 10_000, 25_000, 50_000, 100_000, 200_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000];
   const step = steps.find((s) => s * 4 >= max) ?? 10_000_000;
   return [0, step, step * 2, step * 3, step * 4];
 }
 
 /** ₦0, ₦200K, ₦1.5M — no trailing zeros. */
-function axisLabel(v: number): string {
-  if (v === 0) return "₦0";
-  if (v >= 1_000_000) return `₦${Number((v / 1_000_000).toFixed(1))}M`;
-  return `₦${Number((v / 1_000).toFixed(1))}K`;
-}
+const axisLabel = (sym: string) => (v: number): string => {
+  if (v === 0) return `${sym}0`;
+  if (v >= 1_000_000) return `${sym}${Number((v / 1_000_000).toFixed(1))}M`;
+  if (v < 1_000) return `${sym}${v}`;
+  return `${sym}${Number((v / 1_000).toFixed(1))}K`;
+};
 
 function ChartTooltip({
   active,
   payload,
   label,
+  currency = "NGN",
 }: {
+  currency?: PayCurrency;
   active?: boolean;
   payload?: ReadonlyArray<{ dataKey?: unknown; value?: unknown; color?: string }>;
   label?: string | number;
@@ -51,7 +54,7 @@ function ChartTooltip({
           <p key={key} className="flex items-center gap-2 text-ink-muted">
             <span className="size-2 rounded-full" style={{ background: p.color }} />
             {key === "total" ? "Revenue" : SOURCE_LABEL[key]}
-            <span className="ml-auto pl-4 font-medium text-ink">{formatAmount(Number(p.value), "NGN")}</span>
+            <span className="ml-auto pl-4 font-medium text-ink">{formatAmount(Number(p.value), currency)}</span>
           </p>
         );
       })}
@@ -62,14 +65,18 @@ function ChartTooltip({
 export function RevenueTrendChart({
   data,
   mode,
+  currency = "NGN",
 }: {
   data: readonly RevenuePoint[];
   mode: "overall" | "source";
+  currency?: PayCurrency;
 }) {
+  // "Other" only gets a line when there is any.
+  const sources = SOURCES.filter((s) => s !== "other" || data.some((d) => d.other > 0));
   const id = useId().replace(/:/g, "");
   const max = Math.max(
     1,
-    ...data.map((d) => (mode === "overall" ? d.total : Math.max(d.membership, d.course, d.event)))
+    ...data.map((d) => (mode === "overall" ? d.total : Math.max(d.membership, d.course, d.event, d.other)))
   );
   const ticks = ticksFor(max);
   const every = Math.max(0, Math.ceil(data.length / 10) - 1);
@@ -100,13 +107,13 @@ export function RevenueTrendChart({
           <YAxis
             ticks={ticks}
             domain={[0, ticks.at(-1) ?? max]}
-            tickFormatter={axisLabel}
+            tickFormatter={axisLabel(CURRENCY_SYMBOL[currency])}
             tick={AXIS_TICK}
             tickLine={false}
             axisLine={false}
             width={52}
           />
-          <Tooltip content={<ChartTooltip />} cursor={{ stroke: "#cfccf7" }} />
+          <Tooltip content={<ChartTooltip currency={currency} />} cursor={{ stroke: "#cfccf7" }} />
           {mode === "overall" ? (
             <Area
               type="linear"
@@ -117,7 +124,7 @@ export function RevenueTrendChart({
               isAnimationActive={false}
             />
           ) : (
-            SOURCES.map((s) =>
+            sources.map((s) =>
               s === "membership" ? (
                 <Area
                   key={s}

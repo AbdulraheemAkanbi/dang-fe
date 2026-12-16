@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Combine, Eye, EyeOff, Folder, MoreVertical, Pencil, Sparkles, Trash2, X } from "lucide-react";
+import { Check, Combine, Eye, EyeOff, Folder, MoreVertical, Pencil, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -14,11 +14,10 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { SERVICE_CATEGORIES } from "../data/mock";
 import { useBusinessesUsing, useServices } from "../hooks/use-directory";
 import type { Service, ServiceFilters } from "../types";
 import { useServiceActions } from "./service-dialogs";
-import { BusinessCell, ServiceStatusBadge, ServiceTile } from "./shared";
+import { BusinessCell, ServiceStatusBadge, ServiceTile, useFilterOptions } from "./shared";
 
 const icon = (Icon: typeof Eye) => <Icon className="size-4" aria-hidden />;
 
@@ -30,6 +29,7 @@ export function ServicesScreen() {
   const [selected, setSelected] = useState<Map<string, Service>>(new Map());
   const [viewing, setViewing] = useState<Service | null>(null);
   const actions = useServiceActions({ onMerged: () => setSelected(new Map()) });
+  const pickers = useFilterOptions();
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const suggested = f.scope === "suggested";
@@ -46,7 +46,12 @@ export function ServicesScreen() {
     });
 
   const menu = (s: Service): DropdownMenuItem[] =>
-    s.status === "suggested"
+    s.status === "retired"
+      ? [
+          { id: "unretire", label: "Bring it back", icon: icon(RotateCcw), onSelect: () => actions.unretire(s) },
+          { id: "delete", label: "Delete", tone: "danger", divider: true, icon: icon(Trash2), onSelect: () => actions.start("delete", [s]) },
+        ]
+      : s.status === "suggested"
       ? [
           { id: "official", label: "Make it official", icon: icon(Check), onSelect: () => actions.start("official", [s]) },
           { id: "into", label: "Merge into an official one", icon: icon(Combine), onSelect: () => actions.start("mergeInto", [s]) },
@@ -145,6 +150,7 @@ export function ServicesScreen() {
             options={[
               { value: "official", label: "Official", count: data?.scopeCounts.official },
               { value: "suggested", label: "Suggested by members", count: data?.scopeCounts.suggested },
+              { value: "retired", label: "Retired", count: data?.scopeCounts.retired },
             ]}
           />
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -169,8 +175,8 @@ export function ServicesScreen() {
               align="end"
               searchPlaceholder="Search categories"
               options={[
-                { value: "", label: "Every category", count: data?.categoryCounts[""] },
-                ...SERVICE_CATEGORIES.filter((c) => data?.categoryCounts[c]).map((c, i) => ({ value: c, label: c, count: data?.categoryCounts[c], divider: i === 0 })),
+                { value: "", label: "Every category" },
+                ...pickers.categoryCounts.map((c, i) => ({ value: c.value, label: c.value, count: c.count, divider: i === 0 })),
               ]}
             />
           </div>
@@ -182,7 +188,15 @@ export function ServicesScreen() {
               getRowId={(s) => s.id}
               isLoading={isPending}
               minWidth={820}
-              emptyState={debounced || f.category ? "No services match." : suggested ? "No suggestions waiting. Members found everything they needed." : "No official services yet."}
+              emptyState={
+                debounced || f.category
+                  ? "No services match."
+                  : suggested
+                    ? "No suggestions waiting. Members found everything they needed."
+                    : f.scope === "retired"
+                      ? "No retired services."
+                      : "No official services yet."
+              }
             />
           </div>
           {data && data.totalItems > 0 && (
@@ -226,7 +240,11 @@ export function ServicesScreen() {
 }
 
 function UsingDrawer({ service, onClose }: { service: Service | null; onClose: () => void }) {
-  const { data, isPending } = useBusinessesUsing(service?.id ?? null);
+  // Prefer the businesses the services list sent; otherwise search the directory for the name.
+  const sample = service?.businesses;
+  const search = useBusinessesUsing(service && !sample ? service.name : null);
+  const data = sample ?? search.data;
+  const isPending = !sample && search.isPending;
   return (
     <Dialog open={service !== null} onClose={onClose} label="Businesses using this service" placement="right" className="max-w-[460px]">
       <div className="flex items-start justify-between border-b border-line px-6 py-4">
@@ -255,7 +273,7 @@ function UsingDrawer({ service, onClose }: { service: Service | null; onClose: (
           </ul>
         ) : (
           <p className="py-10 text-center text-sm text-ink-subtle">
-            {service?.status === "suggested" ? "The profiles that typed this in are still being reviewed." : "No listed business uses it yet."}
+            {service?.uses ? "Couldn’t find the businesses using it. Search for it under Businesses." : "No listed business uses it yet."}
           </p>
         )}
       </div>
