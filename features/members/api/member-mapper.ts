@@ -1,10 +1,13 @@
 import type {
+  ApiAdminMemberActivityItem,
   ApiAdminMemberDetail,
   ApiAdminMemberRow,
   ApiAdminMemberStats,
 } from "@/services/contracts/admin-members.contract";
 import type {
+  ActivityKind,
   Member,
+  MemberActivity,
   MemberDetail,
   MembersOverview,
   MemberStatus,
@@ -23,6 +26,28 @@ function toStatus(status?: string | null): MemberStatus {
   if (s === "inactive") return "inactive";
   if (s === "suspended" || s === "banned") return "suspended";
   return "active";
+}
+
+/** API activity kinds seen so far. Any other kind (event RSVPs, check-ins, ...) falls back to "post". */
+const ACTIVITY_KIND: Readonly<Record<string, ActivityKind>> = {
+  POSTED: "post",
+  REPLIED: "comment",
+  JOINED_SPACE: "space",
+  LESSON_COMPLETED: "lesson",
+  JOINED_DANG: "joined",
+};
+
+/** One entry of GET /admin/members/{id}/activity as the UI's MemberActivity. */
+export function toMemberActivity(
+  a: ApiAdminMemberActivityItem,
+): MemberActivity {
+  return {
+    id: a.id,
+    kind: ACTIVITY_KIND[a.kind] ?? "post",
+    title: a.title,
+    detail: a.detail ?? "",
+    at: a.at,
+  };
 }
 
 /**
@@ -75,7 +100,10 @@ export function toMember(a: ApiAdminMemberRow): Member {
  * Not in this response, so empty for now: activity, spaces, membership history,
  * payments, sessions, businesses (each has its own endpoint or none yet).
  */
-export function toMemberDetail(a: ApiAdminMemberDetail): MemberDetail {
+export function toMemberDetail(
+  a: ApiAdminMemberDetail,
+  activity: ApiAdminMemberActivityItem[] = [],
+): MemberDetail {
   const p = a.profile;
   const joinedAt = a.createdAt ?? new Date(0).toISOString();
   return {
@@ -114,7 +142,7 @@ export function toMemberDetail(a: ApiAdminMemberDetail): MemberDetail {
       flagged: false,
       cancelled: false,
     },
-    activity: [],
+    activity: activity.map(toMemberActivity),
     membershipHistory: [],
     payments: [],
     sessions: [],

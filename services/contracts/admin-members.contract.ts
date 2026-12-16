@@ -190,3 +190,40 @@ export const adminMemberStatsSchema = z.object({
     .nullish(),
 });
 export type ApiAdminMemberStats = z.infer<typeof adminMemberStatsSchema>;
+
+/** One entry of `GET /admin/members/{id}/activity` (real response). */
+export const adminMemberActivityItemSchema = z.object({
+  id: z.string(),
+  /**
+   * Seen: POSTED, REPLIED, JOINED_SPACE, LESSON_COMPLETED, JOINED_DANG.
+   * The description also mentions event RSVPs and check-ins, completed courses and
+   * membership changes, whose kind names have not been seen yet.
+   */
+  kind: z.string(),
+  at: z.string(),
+  title: z.string(),
+  detail: z.string().nullish(),
+  /** What the entry points at (post, space, course). Null for "Joined DANG community". */
+  ref: z.object({ type: z.string(), id: z.string() }).nullish(),
+});
+export type ApiAdminMemberActivityItem = z.infer<
+  typeof adminMemberActivityItemSchema
+>;
+
+/** `GET /admin/members/{id}/activity` returns { items, nextBefore }, newest first. */
+export const adminMemberActivityPageSchema = z.object({
+  items: z.array(adminMemberActivityItemSchema),
+  /** Pass as `before` to get the next older page. Null on the last page. */
+  nextBefore: z.string().nullish(),
+});
+export type ApiAdminMemberActivityPage = z.infer<
+  typeof adminMemberActivityPageSchema
+>;
+
+/** Query params for `GET /admin/members/{id}/activity` (from Swagger). */
+export interface ListAdminMemberActivityParams {
+  /** Return items older than this (the previous page's `nextBefore`). Omit for the newest. */
+  before?: string;
+  /** Default 20. The overview's Recent Activity uses 4. */
+  limit?: number;
+}

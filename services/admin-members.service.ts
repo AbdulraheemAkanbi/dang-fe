@@ -1,10 +1,13 @@
 import {
+  adminMemberActivityPageSchema,
   adminMemberDetailSchema,
   adminMemberPageSchema,
   adminMemberStatsSchema,
+  type ApiAdminMemberActivityPage,
   type ApiAdminMemberDetail,
   type ApiAdminMemberPage,
   type ApiAdminMemberStats,
+  type ListAdminMemberActivityParams,
   type ListAdminMembersParams,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
@@ -32,6 +35,17 @@ export const adminMembersService = {
   getStats(): Promise<ApiAdminMemberStats> {
     return http.get("/admin/members/stats", {
       schema: adminMemberStatsSchema,
+    });
+  },
+
+  /** [Admin] A member's activity timeline, newest first. Page with `before` = the previous page's `nextBefore`. */
+  getMemberActivity(
+    id: string,
+    params: ListAdminMemberActivityParams = {},
+  ): Promise<ApiAdminMemberActivityPage> {
+    return http.get(`/admin/members/${encodeURIComponent(id)}/activity`, {
+      query: { ...params },
+      schema: adminMemberActivityPageSchema,
     });
   },
 };
