@@ -11,6 +11,7 @@ import {
   type ApiAdminMemberStats,
   type ListAdminMemberActivityParams,
   type ListAdminMembersParams,
+  type SendMemberMessageInput,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
 
@@ -55,6 +56,13 @@ export const adminMembersService = {
   getMemberCommunity(id: string): Promise<ApiAdminMemberCommunity> {
     return http.get(`/admin/members/${encodeURIComponent(id)}/community`, {
       schema: adminMemberCommunitySchema,
+    });
+  },
+
+  /** [Admin] Send a member a direct message (in-app, email or both). The 201 response has no documented shape, so nothing is read from it. */
+  sendMessage(id: string, input: SendMemberMessageInput): Promise<void> {
+    return http.post(`/admin/members/${encodeURIComponent(id)}/message`, {
+      body: input,
     });
   },
 };

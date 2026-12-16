@@ -263,3 +263,14 @@ export const adminMemberCommunitySchema = z.object({
 export type ApiAdminMemberCommunity = z.infer<
   typeof adminMemberCommunitySchema
 >;
+
+/** `POST /admin/members/{id}/message` request body (from Swagger). The 201 response has no documented shape. */
+export interface SendMemberMessageInput {
+  channel: "IN_APP" | "EMAIL" | "BOTH";
+  /** Up to 150 characters. */
+  subject: string;
+  /** Plain text, up to 5000 characters. Line breaks are kept. */
+  body: string;
+  /** Upload id of a confirmed MEMBER_MESSAGE_ATTACHMENT upload (PDF, JPG, PNG or WebP, up to 5 MB). */
+  attachmentUploadId?: string;
+}

@@ -43,10 +43,23 @@ export interface Member {
   twoFactor: boolean;
   passwordChangedAt: string;
   recoveryCodes: string[];
-  flags: { failedPayment: boolean; incompleteProfile: boolean; flagged: boolean; cancelled: boolean };
+  flags: {
+    failedPayment: boolean;
+    incompleteProfile: boolean;
+    flagged: boolean;
+    cancelled: boolean;
+  };
 }
 
-export type ActivityKind = "post" | "comment" | "event" | "space" | "lesson" | "photos" | "rsvp" | "joined";
+export type ActivityKind =
+  | "post"
+  | "comment"
+  | "event"
+  | "space"
+  | "lesson"
+  | "photos"
+  | "rsvp"
+  | "joined";
 
 export interface MemberActivity {
   id: string;
@@ -117,12 +130,21 @@ export interface MembersOverview {
   expiringSoon: { value: number; trend: Trend };
   growth: { label: string; value: number }[];
   distribution: { plan: PlanId; count: number }[];
-  attention: { failedPayments: number; incompleteProfiles: number; flagged: number; cancelled: number };
+  attention: {
+    failedPayments: number;
+    incompleteProfiles: number;
+    flagged: number;
+    cancelled: number;
+  };
   updatedAt: string;
 }
 
 export type MemberSort = "newest" | "oldest" | "engagement" | "name";
-export type AttentionFilter = "failed-payments" | "incomplete-profiles" | "flagged" | "cancelled";
+export type AttentionFilter =
+  | "failed-payments"
+  | "incomplete-profiles"
+  | "flagged"
+  | "cancelled";
 
 export interface MemberFilters {
   status: MemberStatus | "all";
@@ -141,7 +163,8 @@ export interface MessageInput {
   channel: "in-app" | "email" | "both";
   subject: string;
   body: string;
-  attachment?: string;
+  /** The picked file. It is uploaded when the message is sent. */
+  attachment?: File;
 }
 
 export interface NewMemberInput {

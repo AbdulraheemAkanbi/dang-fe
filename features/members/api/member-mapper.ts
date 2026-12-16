@@ -4,6 +4,7 @@ import type {
   ApiAdminMemberRow,
   ApiAdminMemberSpace,
   ApiAdminMemberStats,
+  SendMemberMessageInput,
 } from "@/services/contracts/admin-members.contract";
 import type {
   ActivityKind,
@@ -13,6 +14,7 @@ import type {
   MembersOverview,
   MemberSpace,
   MemberStatus,
+  MessageInput,
   PlanId,
 } from "../types";
 
@@ -209,5 +211,48 @@ export function toOverviewStats(
       flagged: s.needsAttention?.flagged ?? 0,
       cancelled: 0,
     },
+  };
+}
+
+const CHANNEL = {
+  "in-app": "IN_APP",
+  email: "EMAIL",
+  both: "BOTH",
+} as const satisfies Record<
+  MessageInput["channel"],
+  SendMemberMessageInput["channel"]
+>;
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+};
+
+/** The editor produces HTML; the API wants plain text with line breaks kept. */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|ul|ol)>/gi, "\n\n")
+    .replace(/<li[^>]*>/gi, "- ")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (e) => ENTITIES[e] ?? e)
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * The Message drawer's input as the API's request body.
+ * The attachment is not handled here: it has to be uploaded first, so `membersService.sendMessage` does that.
+ */
+export function toMessageInput(input: MessageInput): SendMemberMessageInput {
+  return {
+    channel: CHANNEL[input.channel],
+    subject: input.subject,
+    body: htmlToText(input.body),
   };
 }

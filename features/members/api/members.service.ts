@@ -1,7 +1,13 @@
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { GROWTH, memberStore, PLANS } from "../data/mock";
 import { adminMembersService } from "@/services/admin-members.service";
-import { toMember, toMemberDetail, toOverviewStats } from "./member-mapper";
+import { uploadsService } from "@/services/uploads.service";
+import {
+  toMember,
+  toMemberDetail,
+  toMessageInput,
+  toOverviewStats,
+} from "./member-mapper";
 import type {
   Member,
   MemberDetail,
@@ -175,13 +181,17 @@ export const membersService = {
   },
 
   async sendMessage(id: string, input: MessageInput): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/members/${id}/messages`, {
-        method: "POST",
-        body: input,
-      });
-    await delay(500);
-    find(id);
+    // The file goes up first; the message then carries its upload id.
+    const attachmentUploadId = input.attachment
+      ? await uploadsService.upload(
+          input.attachment,
+          "MEMBER_MESSAGE_ATTACHMENT",
+        )
+      : undefined;
+    await adminMembersService.sendMessage(id, {
+      ...toMessageInput(input),
+      ...(attachmentUploadId ? { attachmentUploadId } : {}),
+    });
   },
 
   async warn(id: string, reason: string): Promise<void> {
