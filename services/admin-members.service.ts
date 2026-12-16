@@ -1,9 +1,11 @@
 import {
   adminMemberActivityPageSchema,
+  adminMemberCommunitySchema,
   adminMemberDetailSchema,
   adminMemberPageSchema,
   adminMemberStatsSchema,
   type ApiAdminMemberActivityPage,
+  type ApiAdminMemberCommunity,
   type ApiAdminMemberDetail,
   type ApiAdminMemberPage,
   type ApiAdminMemberStats,
@@ -46,6 +48,13 @@ export const adminMembersService = {
     return http.get(`/admin/members/${encodeURIComponent(id)}/activity`, {
       query: { ...params },
       schema: adminMemberActivityPageSchema,
+    });
+  },
+
+  /** [Admin] Spaces a member is in (up to 50, newest first) and events they RSVP'd to or attended. Takes no parameters. */
+  getMemberCommunity(id: string): Promise<ApiAdminMemberCommunity> {
+    return http.get(`/admin/members/${encodeURIComponent(id)}/community`, {
+      schema: adminMemberCommunitySchema,
     });
   },
 };

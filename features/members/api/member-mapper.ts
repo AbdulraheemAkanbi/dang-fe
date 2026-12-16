@@ -2,6 +2,7 @@ import type {
   ApiAdminMemberActivityItem,
   ApiAdminMemberDetail,
   ApiAdminMemberRow,
+  ApiAdminMemberSpace,
   ApiAdminMemberStats,
 } from "@/services/contracts/admin-members.contract";
 import type {
@@ -10,6 +11,7 @@ import type {
   MemberActivity,
   MemberDetail,
   MembersOverview,
+  MemberSpace,
   MemberStatus,
   PlanId,
 } from "../types";
@@ -47,6 +49,17 @@ export function toMemberActivity(
     title: a.title,
     detail: a.detail ?? "",
     at: a.at,
+  };
+}
+
+/** One space of GET /admin/members/{id}/community as the UI's MemberSpace. The API sends no per-space post count, so it shows 0. */
+export function toMemberSpace(s: ApiAdminMemberSpace): MemberSpace {
+  return {
+    id: s.id,
+    name: s.name,
+    role: s.role?.toUpperCase() === "MODERATOR" ? "moderator" : "member",
+    joinedAt: s.joinedAt ?? new Date(0).toISOString(),
+    posts: 0,
   };
 }
 
@@ -97,12 +110,13 @@ export function toMember(a: ApiAdminMemberRow): Member {
 
 /**
  * Turns GET /admin/members/{id} into the UI's MemberDetail.
- * Not in this response, so empty for now: activity, spaces, membership history,
+ * Not in this response, so empty for now: activity, membership history,
  * payments, sessions, businesses (each has its own endpoint or none yet).
  */
 export function toMemberDetail(
   a: ApiAdminMemberDetail,
   activity: ApiAdminMemberActivityItem[] = [],
+  spaces: ApiAdminMemberSpace[] = [],
 ): MemberDetail {
   const p = a.profile;
   const joinedAt = a.createdAt ?? new Date(0).toISOString();
@@ -146,7 +160,7 @@ export function toMemberDetail(
     membershipHistory: [],
     payments: [],
     sessions: [],
-    spaces: [],
+    spaces: spaces.map(toMemberSpace),
     businesses: [],
     // `subscriptions` was empty in the only response seen, so its shape is unknown.
     currentPeriod: { start: joinedAt, end: joinedAt },

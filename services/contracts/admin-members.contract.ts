@@ -227,3 +227,39 @@ export interface ListAdminMemberActivityParams {
   /** Default 20. The overview's Recent Activity uses 4. */
   limit?: number;
 }
+
+/** One space in `GET /admin/members/{id}/community` (real response). */
+export const adminMemberSpaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string().nullish(),
+  /** Seen: "CHANNEL". */
+  type: z.string().nullish(),
+  category: z.string().nullish(),
+  coverImageUrl: z.string().nullish(),
+  memberCount: z.number().nullish(),
+  /** Seen: "MEMBER". A moderator is expected to be "MODERATOR". */
+  role: z.string().nullish(),
+  joinedAt: z.string().nullish(),
+});
+export type ApiAdminMemberSpace = z.infer<typeof adminMemberSpaceSchema>;
+
+/** `GET /admin/members/{id}/community`: spaces (up to 50, newest first) and events. Archived spaces are left out. */
+export const adminMemberCommunitySchema = z.object({
+  spaces: z.object({
+    total: z.number(),
+    items: z.array(adminMemberSpaceSchema),
+  }),
+  events: z
+    .object({
+      total: z.number().nullish(),
+      /** Events the member checked in at. */
+      attended: z.number().nullish(),
+      /** Empty in the only response seen, so the item shape is unknown. */
+      items: z.array(z.unknown()),
+    })
+    .nullish(),
+});
+export type ApiAdminMemberCommunity = z.infer<
+  typeof adminMemberCommunitySchema
+>;

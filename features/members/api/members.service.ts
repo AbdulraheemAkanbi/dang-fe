@@ -80,11 +80,12 @@ export const membersService = {
   },
 
   async get(id: string): Promise<MemberDetail> {
-    const [member, activity] = await Promise.all([
+    const [member, activity, community] = await Promise.all([
       adminMembersService.getMember(id),
       adminMembersService.getMemberActivity(id),
+      adminMembersService.getMemberCommunity(id),
     ]);
-    return toMemberDetail(member, activity.items);
+    return toMemberDetail(member, activity.items, community.spaces.items);
   },
 
   async create(input: NewMemberInput): Promise<Member> {
