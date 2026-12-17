@@ -19,6 +19,8 @@ export interface Conversation {
   id: string;
   kind: ConversationKind;
   with: Participant;
+  /** The signed-in admin's chat user id (to tell her messages apart). */
+  meId: string;
   messages: ChatMessage[];
   unread: number;
   muted: boolean;

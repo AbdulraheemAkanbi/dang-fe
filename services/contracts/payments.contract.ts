@@ -340,7 +340,7 @@ export function toPlan(v: unknown): PlanRow {
     description: str(v, "description") ?? "",
     identifier: str(v, "code", "identifier", "slug") ?? "",
     tier,
-    iconUrl: str(v, "iconUrl", "icon.url", "icon"),
+    iconUrl: str(v, "iconUrl", "icon.url", "iconImageUrl", "imageUrl", "icon"),
     tone: tier === "leader" ? "gold" : "brand",
     prices,
     currency,

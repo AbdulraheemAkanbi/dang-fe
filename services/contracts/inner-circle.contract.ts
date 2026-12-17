@@ -29,7 +29,7 @@ import type {
   WhoCanPost,
 } from "@/features/inner-circle/types";
 import type { MemberStatus } from "@/features/members/types";
-import { at, body, bool, countsOf, facet, isObj, num, pageInfo, rows, str } from "./moderation.contract";
+import { at, body, bool, countsOf, facet, imageUrl, isObj, num, pageInfo, rows, str } from "./moderation.contract";
 
 /**
  * Shapes for `/admin/inner-circle/*`. Swagger documents the request bodies but no responses, so
@@ -111,7 +111,7 @@ export function toMeeting(v: unknown): Meeting {
     record: bool(o, "recordSession", "record", "recordingEnabled") ?? false,
     hasRecording: bool(o, "hasRecording", "recordingAvailable") ?? Boolean(str(o, "recordingId", "recording.id")),
     shareUrl: str(o, "shareUrl", "shareLink", "link", "url"),
-    coverUrl: str(o, "coverUrl", "cover.url", "coverImageUrl"),
+    coverUrl: imageUrl(o),
     cancelReason: str(o, "cancelReason", "cancellationReason"),
   };
 }

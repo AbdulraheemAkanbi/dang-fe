@@ -15,7 +15,7 @@ import type {
   StatMetric,
 } from "@/features/learning-hub/types";
 import type { Currency, Paginated } from "@/types/common";
-import { at, body, bool, isObj, num, pageInfo, rows, str } from "./moderation.contract";
+import { at, body, bool, imageUrl, isObj, num, pageInfo, rows, str } from "./moderation.contract";
 
 /**
  * Shapes for `/admin/learning/*`. Swagger documents the request bodies but no responses, so each
@@ -106,7 +106,7 @@ export function toCourse(v: unknown): Course {
   return {
     id: str(o, "id", "courseId") ?? "",
     title: str(o, "title", "name") ?? "Untitled course",
-    thumbnailUrl: str(o, "coverUrl", "cover.url", "thumbnailUrl", "coverImageUrl") ?? "/images/course-thumb.png",
+    thumbnailUrl: imageUrl(o) ?? "/images/course-thumb.png",
     category: category(o),
     instructor: { id: instructor, name: instructor },
     accessTier: tierOf(str(o, "minTier", "accessTier", "tier")),
@@ -155,7 +155,8 @@ export function toCourseDetail(v: unknown): CourseDetail {
     ...base,
     courseCode: str(c, "code", "courseCode", "slug") ?? base.id.slice(0, 8).toUpperCase(),
     description: str(c, "description") ?? "",
-    coverUrl: str(c, "coverUrl", "cover.url", "coverImageUrl") ?? "/images/course-cover.jpg",
+    // Same field the list thumbnail reads, so the page never shows the placeholder when the list has a cover.
+    coverUrl: imageUrl(c) ?? "/images/course-cover.jpg",
     learningObjectives: rows(c, "whatYoullLearn", "learningObjectives").filter((x): x is string => typeof x === "string"),
     requirements: rows(c, "requirements").filter((x): x is string => typeof x === "string"),
     estimatedDuration: durationLabel(num(c, "durationMinutes", "duration")),
@@ -258,7 +259,7 @@ export const overviewSchema = z.unknown().transform((v): LearningOverview => {
         id: ses.id,
         title: ses.title,
         courseTitle: ses.courseTitle,
-        thumbnailUrl: str(x, "course.coverUrl", "coverUrl", "thumbnailUrl") ?? "/images/course-thumb.png",
+        thumbnailUrl: imageUrl(x, "course.coverImageUrl", "course.imageUrl", "course.coverUrl") ?? "/images/course-thumb.png",
         startsAt: ses.startsAt,
         status: ses.status === "live" ? "live" : "upcoming",
       };

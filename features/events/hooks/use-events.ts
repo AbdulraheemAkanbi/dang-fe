@@ -83,6 +83,11 @@ export function useEndEvent() {
   return useMutation({ mutationFn: (id: string) => eventsService.end(id), onSuccess });
 }
 
+/** Gets the Daily room link (with the host's token) for the studio. */
+export function useJoinEventRoom() {
+  return useMutation({ mutationFn: (id: string) => eventsService.joinRoom(id) });
+}
+
 export function useRestartEvent() {
   const onSuccess = useInvalidate();
   return useMutation({ mutationFn: (id: string) => eventsService.restart(id), onSuccess });

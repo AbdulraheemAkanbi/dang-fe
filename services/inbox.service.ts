@@ -1,10 +1,9 @@
 import type { Inbox, InboxFilter, SearchResults, UrgentItem } from "@/features/account/types";
-import { ApiError } from "./core/api-error";
 import { http } from "./core/http-client";
 
 /** The Notifications page's tabs: the feed's team-activity tabs. */
 export type ActivityTab = "activity" | "members" | "payments" | "learning" | "spaces" | "events";
-import { feedSchema, inboxSummarySchema, searchSchema, TAB_CODE, urgentSchema } from "./contracts/inbox.contract";
+import { feedSchema, inboxPreferencesSchema, inboxSummarySchema, searchSchema, TAB_CODE, urgentSchema, type InboxPreferences } from "./contracts/inbox.contract";
 
 /** `/admin/inbox*`, `/admin/urgent` and `/admin/search`: the avatar menu's Inbox and Urgent, and the topbar search. */
 export const inboxService = {
@@ -27,33 +26,27 @@ export const inboxService = {
    * Team activity for the Notifications page. Besides the documented tabs, the feed answers
    * `tab=activity` (every area) and `members | payments | learning | spaces | events` (seen live, Dec 2026).
    */
-  async activity(tab: ActivityTab, f: { unread?: boolean; q?: string; page?: number; pageSize?: number } = {}): Promise<Inbox> {
+  async activity(tab: ActivityTab, f: { unread?: boolean; q?: string; page?: number; pageSize?: number; sort?: "newest" | "oldest" } = {}): Promise<Inbox> {
     const res = await http.get("/admin/inbox/feed", {
-      query: { tab, unread: f.unread || undefined, q: f.q?.trim() || undefined, page: f.page ?? 1, pageSize: f.pageSize ?? 25 },
+      query: { tab, unread: f.unread || undefined, q: f.q?.trim() || undefined, sort: f.sort, page: f.page ?? 1, pageSize: f.pageSize ?? 25 },
       schema: feedSchema,
     });
     return { ...res, now: Date.now() };
   },
 
-  /**
-   * Mark a whole activity tab read. `read-all` documents only the Inbox tabs, so if it refuses
-   * this one, the unread items are marked one by one (up to 500).
-   */
-  async readAllActivity(tab: ActivityTab): Promise<void> {
-    try {
-      await http.post("/admin/inbox/feed/read-all", { body: { tab } });
-    } catch (e) {
-      if (!(e instanceof ApiError) || e.status !== 400) throw e;
-      for (let i = 0; i < 5; i++) {
-        const page = await inboxService.activity(tab, { unread: true, page: 1, pageSize: 100 });
-        if (!page.items.length) break;
-        await Promise.all(page.items.map((it) => inboxService.markRead(it.id)));
-        if (page.totalPages <= 1) break;
-      }
-    }
-  },
+  /** Mark a whole activity tab read (`activity` = everything on the Notifications screen). */
+  readAllActivity: (tab: ActivityTab) => http.post("/admin/inbox/feed/read-all", { body: { tab } }),
 
   markRead: (id: string) => http.post(`/admin/inbox/feed/${encodeURIComponent(id)}/read`),
+  /** The ticked items, 100 per request. */
+  async markManyRead(ids: string[]): Promise<void> {
+    for (let i = 0; i < ids.length; i += 100) await http.post("/admin/inbox/feed/read", { body: { ids: ids.slice(i, i + 100) } });
+  },
+
+  /** On or off for each tab this person has (Moderators get no members, payments, learning or events). */
+  preferences: (signal?: AbortSignal) => http.get("/admin/inbox/preferences", { signal, schema: inboxPreferencesSchema }),
+  /** Off stops new ones; existing ones stay. */
+  updatePreferences: (patch: Partial<InboxPreferences>) => http.put("/admin/inbox/preferences", { body: patch, schema: inboxPreferencesSchema }),
   /** Every tab, or just one. */
   readAll: (filter: InboxFilter = "all") => http.post("/admin/inbox/feed/read-all", { body: { tab: TAB_CODE[filter] } }),
 

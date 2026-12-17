@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Attendee, Coupon, DangEvent, EventBucket, EventFormat, EventKind, EventList, EventStatus, TicketStatus, Visibility } from "@/features/events/types";
-import { at, body, bool, countsOf, facet, num, pageInfo, rows, str } from "./moderation.contract";
+import { at, body, bool, countsOf, facet, imageUrl, num, pageInfo, rows, str } from "./moderation.contract";
 
 /**
  * Shapes for `/admin/events/*`. Swagger documents the request bodies but no responses, so each
@@ -60,7 +60,7 @@ export function toEvent(v: unknown): DangEvent {
     replayViews: num(o, "replayViews", "recordingViews", "counts.replayViews"),
     price: minor !== undefined ? minor / 100 : (num(o, "price", "ticketPrice") ?? 0),
     revenue: revenueMinor !== undefined ? revenueMinor / 100 : num(o, "revenue"),
-    coverUrl: str(o, "coverUrl", "cover.url", "coverImageUrl"),
+    coverUrl: imageUrl(o),
     host: { id: organizer, name: organizer, username: "", avatarUrl: str(o, "organizer.avatarUrl", "host.avatarUrl") },
     cohosts: speakers.filter((x) => role(x) !== "moderator").map((x) => str(x, "name") ?? "").filter(Boolean),
     moderators: speakers.filter((x) => role(x) === "moderator").map((x) => str(x, "name") ?? "").filter(Boolean),

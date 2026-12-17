@@ -4,6 +4,7 @@ import {
   Building2,
   CalendarDays,
   FileText,
+  House,
   LayoutGrid,
   Megaphone,
   Medal,
@@ -36,7 +37,13 @@ export interface NavSection {
 }
 
 export const NAV_SECTIONS: readonly NavSection[] = [
-  { id: 'main', items: [{ label: 'Dashboard', href: '/dashboard', icon: LayoutGrid }] },
+  {
+    id: 'main',
+    items: [
+      { label: 'Home', href: '/home', icon: House },
+      { label: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+    ],
+  },
   {
     id: 'community',
     title: 'Community & Content',

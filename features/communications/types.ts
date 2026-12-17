@@ -250,6 +250,13 @@ export interface HelpCategory {
   visible: boolean;
 }
 
+/** A category as the admin list returns it, with its question counts. */
+export interface HelpCategoryRow extends HelpCategory {
+  published: number;
+  drafts: number;
+  questions: number;
+}
+
 export interface HelpQuestion {
   id: string;
   categoryId: string;
@@ -257,20 +264,30 @@ export interface HelpQuestion {
   answer: string;
   status: "published" | "draft";
   updatedAt: string;
-  updatedBy: string;
+  /** Who last saved it, when the API says. */
+  updatedBy: string | null;
   createdAt: string;
   views: number;
-  helpful: number;
-  order: number;
+  /** % of votes that said it helped; null before anyone voted. */
+  helpful: number | null;
 }
 
 export interface HelpStats {
   published: number;
-  publishedChange: number;
+  publishedThisMonth: number;
   drafts: number;
-  draftsChange: number;
+  draftsThisMonth: number;
   views: number;
-  viewsChange: number;
-  helpful: number;
-  helpfulChange: number;
+  /** % change on last month; null when last month had none. */
+  viewsChange: number | null;
+  helpful: number | null;
+  helpfulVotes: number;
+  /** Percentage points on last month. */
+  helpfulChange: number | null;
+}
+
+export interface HelpQuestionInput {
+  categoryId: string;
+  question: string;
+  answer: string;
 }

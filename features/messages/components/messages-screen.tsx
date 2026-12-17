@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bell, BellOff, MessageSquarePlus, Search, X } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, MessageSquarePlus, Phone, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -13,8 +13,8 @@ import { Composer, MessageList } from "@/features/inner-circle/components/chat";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { ME } from "../data/mock";
-import { useConversation, useConversations, useMarkRead, useMuteConversation, useOpenConversation, usePeople, useReactDm, useSendDm } from "../hooks/use-messages";
+import { errorMessage } from "@/services/core/api-error";
+import { useConversation, useConversations, useMarkRead, useMuteConversation, useOpenConversation, usePeople, useReactDm, useSendDm, useStartCall } from "../hooks/use-messages";
 import type { ConversationKind, ConversationSummary } from "../types";
 
 type Filter = ConversationKind | "all" | "unread";
@@ -131,6 +131,21 @@ export function MessagesScreen() {
   const react = useReactDm();
   const mute = useMuteConversation();
   const openWith = useOpenConversation();
+  const call = useStartCall();
+  /** The tab opens on the click (so it isn't blocked), then goes to the room once the API answers. */
+  const startCall = (id: string) => {
+    const tab = window.open("", "_blank");
+    call.mutate(id, {
+      onSuccess: ({ url }) => {
+        if (tab) tab.location.href = url;
+        else window.location.href = url;
+      },
+      onError: (e) => {
+        tab?.close();
+        toast({ tone: "error", title: "Couldn’t start the call", description: errorMessage(e) });
+      },
+    });
+  };
   const [picking, setPicking] = useState(false);
   const [threadQuery, setThreadQuery] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -269,6 +284,16 @@ export function MessagesScreen() {
                 )}
                 <button
                   type="button"
+                  aria-label={`Call ${c.with.name}`}
+                  title="Audio or video call (opens in a new tab)"
+                  disabled={call.isPending}
+                  onClick={() => startCall(c.id)}
+                  className="rounded-md p-2 text-ink hover:bg-black/5 disabled:opacity-50"
+                >
+                  <Phone className="size-5" aria-hidden />
+                </button>
+                <button
+                  type="button"
                   aria-pressed={c.muted}
                   aria-label={c.muted ? "Unmute" : "Mute"}
                   title={c.muted ? "Unmute" : "Mute: it stops counting towards the badge"}
@@ -283,7 +308,13 @@ export function MessagesScreen() {
                 {shown.length === 0 ? (
                   <p className="py-16 text-center text-sm text-ink-subtle">{q ? "No messages match your search." : `This is the start of your conversation with ${c.with.name.split(" ")[0]}. Say hello 👋`}</p>
                 ) : (
-                  <MessageList messages={shown} mineId={ME.id} onReact={(messageId, emoji) => react.mutate({ id: c.id, messageId, emoji })} />
+                  <MessageList
+                    messages={shown}
+                    mineId={c.meId}
+                    onReact={(messageId, emoji) =>
+                      react.mutate({ id: c.id, messageId, emoji, on: !messages.find((m) => m.id === messageId)?.reactions.find((r) => r.emoji === emoji)?.mine })
+                    }
+                  />
                 )}
                 <div ref={endRef} />
               </div>

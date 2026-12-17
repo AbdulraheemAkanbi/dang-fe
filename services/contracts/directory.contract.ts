@@ -158,7 +158,7 @@ export function toBusiness(raw: unknown, request?: unknown): Business {
     id: str(v, "id", "businessId") ?? str(raw, "businessId") ?? "",
     name,
     color: colorFor(name),
-    logoUrl: str(v, "logoUrl", "logo.url", "logo"),
+    logoUrl: str(v, "logoUrl", "logo.url", "logoImageUrl", "imageUrl", "logo"),
     tagline: str(v, "tagline"),
     industry: str(v, "industry", "industry.name") ?? "—",
     city: str(v, "city", "location.city") ?? "—",
