@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { spaceSchema } from "./spaces.contract";
 
 /** Paging fields shared by the admin space lists. */
 const pageFields = {
@@ -89,4 +90,95 @@ export interface AddAdminSpaceMembersInput {
 export interface SetAdminSpaceRoleInput {
   /** MODERATOR helps run the space; MEMBER takes that away. */
   role: "MEMBER" | "MODERATOR";
+}
+
+/** A space as `GET /admin/spaces` returns it: the plain space plus its counts. */
+export const adminSpaceSchema = spaceSchema.extend({
+  /** e.g. "SP-0024". */
+  code: z.string().nullish(),
+  members: z.number().nullish(),
+  posts: z.number().nullish(),
+  moderators: z.number().nullish(),
+  /** Null when nothing has happened in the space. */
+  lastActivityAt: z.string().nullish(),
+});
+export type ApiAdminSpace = z.infer<typeof adminSpaceSchema>;
+
+export const adminSpacePageSchema = z.object({
+  items: z.array(adminSpaceSchema),
+  ...pageFields,
+  statusCounts: z
+    .object({ active: z.number(), archived: z.number(), all: z.number() })
+    .nullish(),
+});
+export type ApiAdminSpacePage = z.infer<typeof adminSpacePageSchema>;
+
+/** `GET /admin/spaces/{id}`: the same fields plus who created it, pending posts and today vs yesterday. */
+export const adminSpaceDetailSchema = adminSpaceSchema.extend({
+  createdBy: z
+    .object({
+      id: z.string(),
+      profile: z
+        .object({
+          displayName: z.string().nullish(),
+          avatarUrl: z.string().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+  pendingPosts: z.number().nullish(),
+  /** Null in the only response seen, so its shape is unknown. */
+  pinnedPost: z.unknown().nullish(),
+  activity: z
+    .object({
+      postsToday: z.number().nullish(),
+      postsYesterday: z.number().nullish(),
+      repliesToday: z.number().nullish(),
+      repliesYesterday: z.number().nullish(),
+    })
+    .nullish(),
+});
+export type ApiAdminSpaceDetail = z.infer<typeof adminSpaceDetailSchema>;
+
+const statCardSchema = z.object({
+  value: z.number(),
+  previous: z.number().nullish(),
+  change: z.number().nullish(),
+  /** Null when there was nothing to compare with. */
+  changePercent: z.number().nullish(),
+});
+
+/** `GET /admin/spaces/stats` (real response). */
+export const adminSpaceStatsSchema = z.object({
+  cards: z.object({
+    totalSpaces: statCardSchema,
+    activeSpaces: statCardSchema,
+    totalMembers: statCardSchema,
+    totalPosts: statCardSchema,
+  }),
+  /** Six or more months, oldest first. `month` is the first day of the month (ISO). */
+  trend: z.array(
+    z.object({ month: z.string(), posts: z.number(), replies: z.number() }),
+  ),
+  mostActive: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      members: z.number().nullish(),
+      postsLast30Days: z.number().nullish(),
+      lastActivityAt: z.string().nullish(),
+    }),
+  ),
+});
+export type ApiAdminSpaceStats = z.infer<typeof adminSpaceStatsSchema>;
+
+/** Query params for `GET /admin/spaces` (from Swagger). */
+export interface ListAdminSpacesParams {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  /** Default "active". */
+  status?: "active" | "archived" | "all";
+  /** The category name, e.g. "Finance". */
+  category?: string;
 }

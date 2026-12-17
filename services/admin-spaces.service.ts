@@ -1,11 +1,18 @@
 import {
   adminSpaceCandidatePageSchema,
+  adminSpaceDetailSchema,
   adminSpaceMemberPageSchema,
+  adminSpacePageSchema,
+  adminSpaceStatsSchema,
+  type AddAdminSpaceMembersInput,
   type ApiAdminSpaceCandidatePage,
+  type ApiAdminSpaceDetail,
   type ApiAdminSpaceMemberPage,
+  type ApiAdminSpacePage,
+  type ApiAdminSpaceStats,
   type ListAdminSpaceCandidatesParams,
   type ListAdminSpaceMembersParams,
-  type AddAdminSpaceMembersInput,
+  type ListAdminSpacesParams,
   type SetAdminSpaceRoleInput,
 } from "./contracts/admin-spaces.contract";
 import { http } from "./core/http-client";
@@ -54,6 +61,26 @@ export const adminSpacesService = {
   ): Promise<void> {
     return http.patch(`/admin/spaces/${enc(id)}/members/${enc(userId)}`, {
       body: input,
+    });
+  },
+
+  /** [Moderator] Spaces with members, posts, moderators and last activity. */
+  listSpaces(params: ListAdminSpacesParams = {}): Promise<ApiAdminSpacePage> {
+    return http.get("/admin/spaces", {
+      query: { ...params },
+      schema: adminSpacePageSchema,
+    });
+  },
+
+  /** [Admin] Totals, 6-month posts/replies trend and most active spaces. No parameters. */
+  getStats(): Promise<ApiAdminSpaceStats> {
+    return http.get("/admin/spaces/stats", { schema: adminSpaceStatsSchema });
+  },
+
+  /** [Admin] A space with its counts, today vs yesterday, pending posts and pin. */
+  getSpace(id: string): Promise<ApiAdminSpaceDetail> {
+    return http.get(`/admin/spaces/${enc(id)}`, {
+      schema: adminSpaceDetailSchema,
     });
   },
 };

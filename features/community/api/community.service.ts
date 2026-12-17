@@ -1,5 +1,5 @@
 import { spacesService } from "@/services/spaces.service";
-import { toSpace } from "./space-mapper";
+import { toAdminSpace, toCommunityOverview, toSpace } from "./space-mapper";
 import { toAdminSpaceMember, toSpaceMember } from "./member-mapper";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
@@ -7,7 +7,6 @@ import { adminSpacesService } from "@/services/admin-spaces.service";
 import {
   ADMIN_AUTHOR,
   memberStore,
-  overviewMock,
   pendingStore,
   postStore,
   spaceStore,
@@ -110,29 +109,42 @@ export function pageMembers(
   };
 }
 
+/** Percent change from yesterday to today. 0 when yesterday was 0 (nothing to compare with). */
+const percentChange = (today: number, yesterday: number): number =>
+  yesterday === 0
+    ? 0
+    : Math.round(((today - yesterday) / yesterday) * 1000) / 10;
+
 export const communityService = {
   async getOverview(): Promise<CommunityOverview> {
-    if (!isMockMode) return apiRequest<CommunityOverview>("/spaces/overview");
-    await delay();
-    return overviewMock;
+    return toCommunityOverview(await adminSpacesService.getStats());
   },
 
   async listSpaces(filters: SpaceFilters): Promise<SpaceList> {
-    // The API returns a plain array and only filters by category,
-    // so search, status and paging happen here.
-    const all = (await spacesService.getSpaces()).map(toSpace);
-    const q = filters.search.toLowerCase();
-    const base = all.filter(
-      (s) =>
-        (!q || s.name.toLowerCase().includes(q)) &&
-        (!filters.category || s.category.id === filters.category),
-    );
-    const matches = base.filter((s) =>
-      matchesStatus(filters.status, s.isActive),
-    );
+    // The API takes the category by name, and calls the UI's "inactive" spaces "archived".
+    const category = filters.category
+      ? (SPACE_CATEGORIES.find((c) => c.id === filters.category)?.name ??
+        filters.category)
+      : undefined;
+    const page = await adminSpacesService.listSpaces({
+      page: filters.page,
+      pageSize: filters.pageSize,
+      q: filters.search.trim() || undefined,
+      status: filters.status === "inactive" ? "archived" : filters.status,
+      category,
+    });
+    const c = page.statusCounts;
     return {
-      ...paginate(matches, filters.page, filters.pageSize),
-      counts: countByStatus(base, (s) => s.isActive),
+      items: page.items.map((s) => toAdminSpace(s)),
+      page: page.page,
+      pageSize: page.pageSize,
+      totalItems: page.total,
+      totalPages: page.totalPages,
+      counts: {
+        all: c?.all ?? page.total,
+        active: c?.active ?? 0,
+        inactive: c?.archived ?? 0,
+      },
     };
   },
 
@@ -370,18 +382,20 @@ export const communityService = {
   },
 
   async getSidebar(spaceId: string): Promise<SpaceSidebar> {
-    if (!isMockMode)
-      return apiRequest<SpaceSidebar>(`/spaces/${spaceId}/summary`);
-    await delay(250);
-    findSpace(spaceId);
+    const a = await adminSpacesService.getSpace(spaceId);
+    const postsToday = a.activity?.postsToday ?? 0;
+    const postsYesterday = a.activity?.postsYesterday ?? 0;
+    const repliesToday = a.activity?.repliesToday ?? 0;
+    const repliesYesterday = a.activity?.repliesYesterday ?? 0;
     return {
-      pendingPosts: (pendingStore.get(spaceId) ?? []).length,
-      repliesToday: 34,
-      repliesChange: 18.2,
-      repliesSeries: [4, 6, 5, 7, 6, 8, 7, 10],
-      postsToday: 12,
-      postsChange: 18.2,
-      postsSeries: [3, 4, 4, 5, 4, 6, 6, 8],
+      pendingPosts: a.pendingPosts ?? 0,
+      repliesToday,
+      repliesChange: percentChange(repliesToday, repliesYesterday),
+      // The API sends today and yesterday only, so the sparkline has two points.
+      repliesSeries: [repliesYesterday, repliesToday],
+      postsToday,
+      postsChange: percentChange(postsToday, postsYesterday),
+      postsSeries: [postsYesterday, postsToday],
     };
   },
 
