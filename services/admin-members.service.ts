@@ -13,6 +13,7 @@ import {
   type ListAdminMembersParams,
   type SendMemberMessageInput,
   type ChangeMemberPlanInput,
+  type WarnMemberInput,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
 
@@ -73,6 +74,16 @@ export const adminMembersService = {
    */
   changePlan(id: string, input: ChangeMemberPlanInput): Promise<void> {
     return http.post(`/admin/members/${encodeURIComponent(id)}/change-plan`, {
+      body: input,
+    });
+  },
+
+  /**
+   * [Moderator] Warn a member. A warning is a strike; the third in 30 days suspends them for 7 days
+   * automatically. The 200 response has no documented shape, so nothing is read from it.
+   */
+  warn(id: string, input: WarnMemberInput): Promise<void> {
+    return http.post(`/admin/members/${encodeURIComponent(id)}/warn`, {
       body: input,
     });
   },

@@ -282,3 +282,16 @@ export interface ChangeMemberPlanInput {
   /** Omit to keep the current cycle. Required for a FREE member (the cycle of their checkout link). */
   billingCycle?: "MONTHLY" | "ANNUAL";
 }
+
+/** `POST /admin/members/{id}/warn` request body (from Swagger). A warning is a strike; the third in 30 days suspends for 7 days. The 200 response has no documented shape. */
+export interface WarnMemberInput {
+  /**
+   * The id of an active report reason (GET /admin/settings/report-reasons), or one of the original
+   * codes: THREATS, HARASSMENT, SPAM, IMPERSONATION, PRIVACY, MISINFORMATION, OFF_TOPIC, OTHER.
+   */
+  reason: string;
+  /** The exact words the member will read. Up to 1000 characters. */
+  memberMessage?: string;
+  /** For other admins only, shown on the action log line. Up to 1000 characters. */
+  internalNote?: string;
+}

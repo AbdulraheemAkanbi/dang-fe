@@ -213,13 +213,12 @@ export const membersService = {
   },
 
   async warn(id: string, reason: string): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/members/${id}/warnings`, {
-        method: "POST",
-        body: { reason },
-      });
-    await delay(350);
-    find(id).member.flags.flagged = true;
+    // The dialog has no reason picker, so the warning is filed under the API's catch-all code "OTHER".
+    // Its text is what the member reads.
+    await adminMembersService.warn(id, {
+      reason: "OTHER",
+      memberMessage: reason,
+    });
   },
 
   async resetPassword(id: string): Promise<void> {
