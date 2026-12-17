@@ -14,6 +14,7 @@ import {
   TICKET_STATUS_CODE,
   VISIBILITY_TIER,
 } from "./contracts/events.contract";
+import { joinTicketSchema } from "./contracts/inner-circle.contract";
 import { isLocalFile, uploadsService } from "./uploads.service";
 
 /**
@@ -113,6 +114,17 @@ export const eventsService = {
 
   publish: (id: string) => http.post(`${BASE}/${enc(id)}/publish`),
   remove: (id: string) => http.delete(`${BASE}/${enc(id)}`),
+  /**
+   * The Daily room for a virtual event and a token for it (the host's token runs the room). 404 when
+   * the event has no room: events made before Daily was set up have none.
+   */
+  async joinRoom(id: string): Promise<{ url: string }> {
+    const t = await http.post(`/events/${enc(id)}/join-token`, { schema: joinTicketSchema });
+    if (!t.url) throw new ApiError(404, "This event has no live room yet.");
+    const url = new URL(t.url);
+    if (t.token) url.searchParams.set("t", t.token);
+    return { url: url.toString() };
+  },
   /** Ends the live session for everyone (closes the room). */
   end: (id: string) => http.post(`${BASE}/${enc(id)}/end-live`),
   /** The API can't re-open an ended event. */

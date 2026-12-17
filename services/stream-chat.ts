@@ -16,6 +16,12 @@ const EMOJI: Record<string, string> = { like: "👍", love: "❤️", haha: "�
 const TYPE_OF: Record<string, string> = Object.fromEntries(Object.entries(EMOJI).map(([t, e]) => [e, t]));
 export const reactionType = (emoji: string) => TYPE_OF[emoji] ?? emoji;
 
+/** Stream credentials without a channel (the Messages screen picks channels itself). */
+export type StreamCredentials = Pick<ChatConnection, "apiKey" | "userId" | "token">;
+
+/** A raw Stream REST call, for what `streamChat` doesn't wrap. */
+export const streamRequest = <T = unknown>(c: StreamCredentials, method: string, path: string, body?: unknown) => call<T>(c as ChatConnection, method, path, body);
+
 async function call<T = unknown>(c: ChatConnection, method: string, path: string, body?: unknown | FormData): Promise<T> {
   const url = new URL(BASE + path);
   url.searchParams.set("api_key", c.apiKey);

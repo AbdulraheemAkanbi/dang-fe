@@ -10,6 +10,7 @@ export interface NotificationFilters {
   tab: ActivityTab;
   search: string;
   unreadOnly: boolean;
+  sort: "newest" | "oldest";
   page: number;
 }
 

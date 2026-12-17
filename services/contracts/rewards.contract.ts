@@ -21,7 +21,7 @@ import type {
   StreakMilestone,
   Trigger,
 } from "@/features/rewards/types";
-import { at, body, bool, countsOf, facet, isObj, num, pageInfo, rows, str } from "./moderation.contract";
+import { at, body, bool, countsOf, facet, imageUrl, isObj, num, pageInfo, rows, str } from "./moderation.contract";
 
 /**
  * Shapes for `/admin/rewards/*`. Swagger documents the request bodies but no responses, so each
@@ -123,7 +123,7 @@ export function toChallenge(v: unknown): Challenge {
     subtitle: str(o, "subtitle") ?? "",
     description: str(o, "description") ?? "",
     category: str(o, "category") ?? "",
-    coverUrl: str(o, "coverUrl", "cover.url", "coverImageUrl"),
+    coverUrl: imageUrl(o),
     startsAt: iso(o, "startsAt"),
     endsAt: iso(o, "endsAt"),
     points: num(o, "rewardPoints", "reward.points", "points") ?? 0,
@@ -153,7 +153,7 @@ export function toBadge(v: unknown): Badge {
   return {
     id: str(o, "id") ?? "",
     emoji: str(o, "emoji") ?? "🏅",
-    imageUrl: str(o, "imageUrl", "image.url"),
+    imageUrl: imageUrl(o, "iconUrl", "badgeUrl"),
     name: str(o, "name") ?? "",
     rarity,
     description: str(o, "description") ?? "",
@@ -292,7 +292,7 @@ export const memberRewardsSchema = z.unknown().transform((v): MemberRewards => {
         title: str(ch, "title") ?? "",
         members: num(ch, "participants", "participantCount") ?? 0,
         progress: pct(num(c, "progress", "progressPercent")),
-        coverUrl: str(ch, "coverUrl"),
+        coverUrl: imageUrl(ch),
       };
     }),
   };

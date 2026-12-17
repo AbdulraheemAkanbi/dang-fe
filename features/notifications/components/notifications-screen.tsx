@@ -165,14 +165,12 @@ export function NotificationsScreen() {
   const [view, setView] = useState<ViewMode>("list");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const debouncedSearch = useDebouncedValue(search);
-  const { data, isPending, isError, error, refetch } = useNotifications({ tab, search: debouncedSearch, unreadOnly, page });
+  const { data, isPending, isError, error, refetch } = useNotifications({ tab, search: debouncedSearch, unreadOnly, sort, page });
   const markRead = useMarkNotificationsRead();
 
   const groups = useMemo(() => {
-    // The API sends newest first; "Oldest" reverses the page you're on.
-    const items = sort === "newest" ? (data?.items ?? []) : [...(data?.items ?? [])].reverse();
-    return groupByDay(items, new Date(data?.now ?? 0));
-  }, [data, sort]);
+    return groupByDay(data?.items ?? [], new Date(data?.now ?? 0));
+  }, [data]);
 
   const reset = () => {
     setPage(1);
@@ -274,7 +272,7 @@ export function NotificationsScreen() {
               <ArrowDownUp className="size-4" aria-hidden /> Sort By : {SORT_LABEL[sort]}
             </>
           }
-          items={(Object.keys(SORT_LABEL) as NotificationSort[]).map((s) => ({ id: s, label: SORT_LABEL[s], onSelect: () => setSort(s) }))}
+          items={(Object.keys(SORT_LABEL) as NotificationSort[]).map((s) => ({ id: s, label: SORT_LABEL[s], onSelect: () => (setSort(s), reset()) }))}
         />
       </div>
 

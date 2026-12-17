@@ -1,8 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { announcementsService } from "@/services/announcements.service";
 import { supportService } from "@/services/support.service";
-import { communicationsService as svc } from "../api/communications.service";
-import type { Announcement, AnnouncementFilters, AnnouncementInput, Attachment, Audience, HelpCategory, HelpQuestion, TicketFilters, TicketOutcome, TicketPriority } from "../types";
+import { helpService as svc } from "@/services/help.service";
+import type { Announcement, AnnouncementFilters, AnnouncementInput, Attachment, Audience, HelpCategory, HelpQuestionInput, TicketFilters, TicketOutcome, TicketPriority } from "../types";
 
 export const commsKeys = {
   all: ["communications"] as const,
@@ -35,10 +35,10 @@ export const useTicket = (id: string) => useQuery({ queryKey: commsKeys.ticket(i
 export const useSupportAgents = () => useQuery({ queryKey: commsKeys.agents(), queryFn: supportService.assignees, staleTime: 5 * 60_000 });
 export const useSavedReplies = (enabled = true) => useQuery({ queryKey: commsKeys.savedReplies(), queryFn: supportService.savedReplies, enabled });
 
-export const useHelpStats = () => useQuery({ queryKey: commsKeys.helpStats(), queryFn: () => svc.helpStats() });
-export const useCategories = (enabled = true) => useQuery({ queryKey: commsKeys.categories(), queryFn: () => svc.listCategories(), enabled });
+export const useHelpStats = () => useQuery({ queryKey: commsKeys.helpStats(), queryFn: ({ signal }) => svc.stats(signal) });
+export const useCategories = (enabled = true) => useQuery({ queryKey: commsKeys.categories(), queryFn: ({ signal }) => svc.categories(signal), enabled });
 export const useQuestions = (categoryId: string | null, search: string) =>
-  useQuery({ queryKey: commsKeys.questions(categoryId ?? "", search), queryFn: () => svc.listQuestions(categoryId ?? "", search), enabled: categoryId !== null, placeholderData: keepPreviousData });
+  useQuery({ queryKey: commsKeys.questions(categoryId ?? "", search), queryFn: ({ signal }) => svc.questions(categoryId ?? "", search, signal), enabled: categoryId !== null, placeholderData: keepPreviousData });
 
 function useCommsMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
   const qc = useQueryClient();
@@ -63,9 +63,17 @@ export const useUpdateSavedReply = () => useCommsMutation((v: { id: string; titl
 export const useDeleteSavedReply = () => useCommsMutation((id: string) => supportService.deleteSavedReply(id));
 
 export const useSaveCategory = () => useCommsMutation((v: { id: string | null; values: Omit<HelpCategory, "id"> }) => svc.saveCategory(v.id, v.values));
-export const useCreateQuestion = () => useCommsMutation((categoryId: string) => svc.createQuestion(categoryId));
+export const useDeleteCategory = () => useCommsMutation((id: string) => svc.deleteCategory(id));
+export const useReorderCategories = () => useCommsMutation((ids: string[]) => svc.reorderCategories(ids));
+export const useCreateQuestion = () => useCommsMutation((v: HelpQuestionInput & { publish: boolean }) => svc.createQuestion(v));
+/** Saves the text (and category), then publishes or unpublishes when `status` changes it. */
 export const useSaveQuestion = () =>
-  useCommsMutation((v: { id: string; patch: Partial<Pick<HelpQuestion, "question" | "answer" | "status" | "categoryId">> }) => svc.saveQuestion(v.id, v.patch));
-export const useDuplicateQuestion = () => useCommsMutation((id: string) => svc.duplicateQuestion(id));
+  useCommsMutation(async (v: { id: string; patch: Partial<HelpQuestionInput>; publish?: boolean }) => {
+    let q = Object.keys(v.patch).length ? await svc.updateQuestion(v.id, v.patch) : null;
+    if (v.publish === true) q = await svc.publish(v.id);
+    if (v.publish === false) q = await svc.unpublish(v.id);
+    return q;
+  });
+export const useDuplicateQuestion = () => useCommsMutation((id: string) => svc.duplicate(id));
 export const useDeleteQuestion = () => useCommsMutation((id: string) => svc.deleteQuestion(id));
-export const useReorderQuestions = () => useCommsMutation((ids: string[]) => svc.reorderQuestions(ids));
+export const useReorderQuestions = () => useCommsMutation((v: { categoryId: string; ids: string[] }) => svc.reorderQuestions(v.categoryId, v.ids));

@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Lock, LogOut, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarDays, CreditCard, Download, Lock, LogOut, ShieldCheck, UserRound, Users, UsersRound, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Button, LinkButton } from "@/components/ui/button";
@@ -10,7 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { formatDayMonthYear } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
-import { useNotificationPreferences, useUpdateNotificationPreferences } from "../hooks/use-notifications";
+import { PREFERENCE_AREAS, type PreferenceArea } from "@/services/contracts/inbox.contract";
+import { errorMessage } from "@/services/core/api-error";
+import { useNotificationAreas, useNotificationPreferences, useUpdateNotificationAreas, useUpdateNotificationPreferences } from "../hooks/use-notifications";
 import type { NotificationPreferences } from "../types";
 import { NotificationsHeader } from "./notifications-header";
 
@@ -78,6 +80,51 @@ function PrefSwitch({
   );
 }
 
+const AREA: Record<PreferenceArea, { icon: LucideIcon; title: string; caption: string }> = {
+  members: { icon: Users, title: "Members", caption: "New members, upgrades, suspensions and imports" },
+  payments: { icon: CreditCard, title: "Payments", caption: "Failed payments, refunds and subscription changes" },
+  learning: { icon: BookOpen, title: "Learning", caption: "Courses, enrolments and live sessions" },
+  spaces: { icon: UsersRound, title: "Spaces", caption: "New spaces, members joining and reports in spaces" },
+  events: { icon: CalendarDays, title: "Events", caption: "Registrations, cancellations and events going live" },
+};
+
+/** `/admin/inbox/preferences`: one switch per area this person's role gets. */
+function AreasSection() {
+  const push = useToastStore((s) => s.push);
+  const areas = useNotificationAreas();
+  const update = useUpdateNotificationAreas();
+  const shown = PREFERENCE_AREAS.filter((a) => areas.data?.[a] !== undefined);
+  return (
+    <Section title="What you hear about" description="Turning an area off stops new notifications from it. The ones you already have stay.">
+      {areas.isPending ? (
+        <Skeleton className="my-4 h-40" />
+      ) : areas.isError ? (
+        <p className="py-4 text-sm text-danger">{errorMessage(areas.error)}</p>
+      ) : (
+        shown.map((a) => (
+          <Row
+            key={a}
+            icon={AREA[a].icon}
+            titleId={`area-${a}`}
+            title={AREA[a].title}
+            caption={AREA[a].caption}
+            control={
+              <Switch
+                aria-labelledby={`area-${a}`}
+                checked={areas.data?.[a] ?? false}
+                className="h-7 w-12 [&>span:last-child]:size-6 [&>input:checked~span:last-child]:translate-x-5"
+                onChange={(e) =>
+                  update.mutate({ [a]: e.target.checked }, { onError: (err) => push({ tone: "error", title: "Couldn’t save that setting", description: errorMessage(err) }) })
+                }
+              />
+            }
+          />
+        ))
+      )}
+    </Section>
+  );
+}
+
 export function NotificationSettingsScreen() {
   const router = useRouter();
   const push = useToastStore((s) => s.push);
@@ -88,26 +135,12 @@ export function NotificationSettingsScreen() {
   return (
     <div className="space-y-5">
       <NotificationsHeader backHref="/notifications" />
+      <AreasSection />
 
       {isLoading || !prefs ? (
         Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-56 rounded-2xl" />)
       ) : (
         <>
-          <Section title="Reminders" description="Choose how we remind you about notifications.">
-            <Row
-              titleId="pref-email"
-              title="Email the day before"
-              caption={prefs.reminderEmail}
-              control={<PrefSwitch prefs={prefs} field="emailDayBefore" labelId="pref-email" />}
-            />
-            <Row
-              titleId="pref-sms"
-              title="Text message 2 hours before"
-              caption={prefs.reminderPhone}
-              control={<PrefSwitch prefs={prefs} field="smsTwoHoursBefore" labelId="pref-sms" />}
-            />
-          </Section>
-
           <Section title="Sign-in and security">
             <Row
               icon={Lock}

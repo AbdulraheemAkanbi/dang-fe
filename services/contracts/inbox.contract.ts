@@ -218,3 +218,15 @@ export const searchSchema = z.unknown().transform((v): SearchResults => {
   const jump = str(o, "redirect", "jumpTo", "link", "match.link");
   return { groups, jumpTo: jump ? linkOf({ link: jump }) : undefined };
 });
+
+/** Notifications settings: one switch per activity area. Areas the role doesn't get are left out. */
+export const PREFERENCE_AREAS = ["members", "payments", "learning", "spaces", "events"] as const;
+export type PreferenceArea = (typeof PREFERENCE_AREAS)[number];
+export type InboxPreferences = Partial<Record<PreferenceArea, boolean>>;
+
+export const inboxPreferencesSchema = z.unknown().transform((v): InboxPreferences => {
+  const o = isObj(v) && isObj(v.data) ? v.data : v;
+  const out: InboxPreferences = {};
+  if (isObj(o)) for (const k of PREFERENCE_AREAS) if (typeof o[k] === "boolean") out[k] = o[k];
+  return out;
+});

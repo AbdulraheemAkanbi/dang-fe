@@ -5,17 +5,13 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { TabNav } from "@/components/ui/tab-nav";
-import { useToastStore } from "@/stores/toast-store";
-import { useCreateQuestion } from "../hooks/use-communications";
 import { ComposeDrawer } from "./compose-drawer";
-import { useActiveCategoryId } from "./help-centre-screen";
+import { NEW_QUESTION, useActiveCategoryId } from "./help-centre-screen";
 import { useCommsUi } from "./shared";
 
 export function CommunicationsShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const toast = useToastStore((s) => s.push);
   const { compose, setCompose, setOpenQuestionId } = useCommsUi();
-  const create = useCreateQuestion();
   const onHelp = pathname.startsWith("/communications/help");
   const categoryId = useActiveCategoryId(onHelp);
   const onAnnouncements = pathname === "/communications";
@@ -36,16 +32,9 @@ export function CommunicationsShell({ children }: { children: ReactNode }) {
           <Button
             variant="dark"
             size="lg"
-            loading={create.isPending}
             disabled={!categoryId}
             leftIcon={<Plus className="size-4" aria-hidden />}
-            onClick={() =>
-              categoryId &&
-              create.mutate(categoryId, {
-                onSuccess: (q) => setOpenQuestionId(q.id),
-                onError: () => toast({ tone: "error", title: "Couldn’t add a question", description: "Please try again." }),
-              })
-            }
+            onClick={() => setOpenQuestionId(NEW_QUESTION)}
           >
             New question
           </Button>

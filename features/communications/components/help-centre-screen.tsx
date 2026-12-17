@@ -18,19 +18,22 @@ import { Switch } from "@/components/ui/switch";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/cn";
 import { useToastStore } from "@/stores/toast-store";
-import { CATEGORY_COLORS } from "../data/mock";
+import { CATEGORY_COLORS } from "@/services/contracts/help.contract";
 import {
   commsKeys,
   useCategories,
+  useCreateQuestion,
+  useDeleteCategory,
   useDeleteQuestion,
   useDuplicateQuestion,
   useHelpStats,
   useQuestions,
+  useReorderCategories,
   useReorderQuestions,
   useSaveCategory,
   useSaveQuestion,
 } from "../hooks/use-communications";
-import type { CategoryIcon, HelpCategory, HelpQuestion } from "../types";
+import type { CategoryIcon, HelpCategory, HelpCategoryRow, HelpQuestion } from "../types";
 import { CATEGORY_ICON, CategoryTile, useCommsUi } from "./shared";
 
 /** The picked category, or Membership & Billing (second in the list) until one is picked. */
@@ -40,58 +43,75 @@ export function useActiveCategoryId(enabled = true) {
   return picked ?? cats.data?.[1]?.id ?? cats.data?.[0]?.id ?? null;
 }
 
+/** `openQuestionId` while a new question is being written (nothing is saved until Save draft or Publish). */
+export const NEW_QUESTION = "new";
+
+const Q_MIN = 5;
+const Q_MAX = 200;
+const A_MAX = 20_000;
+
 const ICONS = Object.keys(CATEGORY_ICON) as CategoryIcon[];
 const stamp = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Africa/Lagos" });
 const stampTime = (iso: string) => `${stamp(iso)}, ${new Date(iso).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" })}`;
 
-function QuestionEditor({ q, onDone }: { q: HelpQuestion; onDone: () => void }) {
+function QuestionEditor({ q, categoryId, onDone }: { q: HelpQuestion | null; categoryId: string; onDone: () => void }) {
   const toast = useToastStore((s) => s.push);
   const save = useSaveQuestion();
-  const [question, setQuestion] = useState(q.question);
-  const [answer, setAnswer] = useState(q.answer);
-  const dirty = question !== q.question || answer !== q.answer;
+  const create = useCreateQuestion();
+  const [question, setQuestion] = useState(q?.question ?? "");
+  const [answer, setAnswer] = useState(q?.answer ?? "");
+  const [pending, setPending] = useState<"save" | "publish" | null>(null);
+  const id = q?.id ?? NEW_QUESTION;
+  const dirty = question !== (q?.question ?? "") || answer !== (q?.answer ?? "");
+  const tooShort = question.trim().length < Q_MIN;
+  const ready = !tooShort && answer.trim().length > 0;
+  const busy = save.isPending || create.isPending;
+  const fail = (title: string) => (e: Error) => (setPending(null), toast({ tone: "error", title, description: e.message }));
+
+  const submit = (publish: boolean) => {
+    setPending(publish ? "publish" : "save");
+    const text = { question: question.trim(), answer: answer.trim() };
+    if (!q) {
+      create.mutate(
+        { categoryId, ...text, publish },
+        { onSuccess: () => (toast({ tone: "success", title: publish ? "Published" : "Saved as a draft", description: text.question }), onDone()), onError: fail(publish ? "Not published" : "Not saved") }
+      );
+      return;
+    }
+    save.mutate(
+      { id: q.id, patch: dirty ? text : {}, publish: publish || undefined },
+      {
+        onSuccess: () => (toast({ tone: "success", title: publish ? "Published" : "Changes saved", description: publish ? text.question : `${text.question} updated` }), onDone()),
+        onError: fail(publish ? "Not published" : "Not saved"),
+      }
+    );
+  };
+
   return (
     <div className="space-y-4 px-4 pb-4">
       <div>
-        <FieldLabel htmlFor={`q-${q.id}`}>Question</FieldLabel>
-        <Input id={`q-${q.id}`} autoFocus={!q.question} value={question} placeholder="What members ask, in their words" onChange={(e) => setQuestion(e.target.value)} />
+        <FieldLabel htmlFor={`q-${id}`}>Question</FieldLabel>
+        <Input id={`q-${id}`} autoFocus={!q} value={question} maxLength={Q_MAX} placeholder="What members ask, in their words" onChange={(e) => setQuestion(e.target.value)} />
+        {tooShort && question.trim() && <p className="mt-1 text-xs text-ink-subtle">At least {Q_MIN} characters.</p>}
       </div>
       <div>
-        <FieldLabel htmlFor={`a-${q.id}`}>Answer</FieldLabel>
-        <Textarea id={`a-${q.id}`} rows={4} value={answer} placeholder="The answer members see" onChange={(e) => setAnswer(e.target.value)} />
+        <FieldLabel htmlFor={`a-${id}`}>Answer</FieldLabel>
+        <Textarea id={`a-${id}`} rows={5} value={answer} maxLength={A_MAX} placeholder="The answer members see" onChange={(e) => setAnswer(e.target.value)} />
+        <p className="mt-1 text-xs text-ink-subtle">Markdown works: **bold**, lists and links.</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-ink-subtle">Last saved {stampTime(q.updatedAt)}</p>
+        <p className="text-xs text-ink-subtle">{q ? `Last saved ${stampTime(q.updatedAt)}${q.updatedBy ? ` by ${q.updatedBy}` : ""}` : "Not saved yet"}</p>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={onDone}>
+          <Button variant="outline" onClick={onDone} disabled={busy}>
             Cancel
           </Button>
-          {q.status === "draft" && (
-            <Button
-              variant="outline"
-              disabled={!question.trim() || !answer.trim()}
-              loading={save.isPending}
-              onClick={() =>
-                save.mutate(
-                  { id: q.id, patch: { question: question.trim(), answer: answer.trim(), status: "published" } },
-                  { onSuccess: () => (toast({ tone: "success", title: "Published", description: question.trim() }), onDone()), onError: (e) => toast({ tone: "error", title: "Not published", description: e.message }) }
-                )
-              }
-            >
+          {(!q || q.status === "draft") && (
+            <Button variant="outline" disabled={!ready || busy} loading={pending === "publish"} onClick={() => submit(true)}>
               Publish
             </Button>
           )}
-          <Button
-            disabled={!dirty || !question.trim()}
-            loading={save.isPending}
-            onClick={() =>
-              save.mutate(
-                { id: q.id, patch: { question: question.trim(), answer: answer.trim() } },
-                { onSuccess: () => (toast({ tone: "success", title: "Changes saved", description: `${question.trim()} updated` }), onDone()), onError: (e) => toast({ tone: "error", title: "Not saved", description: e.message }) }
-              )
-            }
-          >
-            Save changes
+          <Button disabled={!ready || busy || (q !== null && !dirty)} loading={pending === "save"} onClick={() => submit(false)}>
+            {q ? "Save changes" : "Save draft"}
           </Button>
         </div>
       </div>
@@ -184,6 +204,9 @@ export function HelpCentreScreen() {
   const debounced = useDebouncedValue(search, 250);
   const qs = useQuestions(categoryId, debounced);
   const save = useSaveQuestion();
+  const delCat = useDeleteCategory();
+  const reorderCats = useReorderCategories();
+  const [deletingCat, setDeletingCat] = useState<HelpCategoryRow | null>(null);
   const saveCat = useSaveCategory();
   const dup = useDuplicateQuestion();
   const del = useDeleteQuestion();
@@ -198,17 +221,32 @@ export function HelpCentreScreen() {
 
   const togglePublish = (q: HelpQuestion) =>
     save.mutate(
-      { id: q.id, patch: { status: q.status === "published" ? "draft" : "published" } },
+      { id: q.id, patch: {}, publish: q.status !== "published" },
       { onSuccess: () => toast({ tone: "success", title: q.status === "published" ? "Unpublished" : "Published", description: q.question }), onError: fail }
     );
 
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Published questions" loading={stats.isPending} value={String(s?.published ?? "")} icon={HelpCircle} tone="brand" trend={{ changePercent: s?.publishedChange ?? 0, periodLabel: "vs last month" }} trendText={`+${s?.publishedChange ?? 0}`} />
-        <StatCard label="Drafts" loading={stats.isPending} value={String(s?.drafts ?? "")} icon={Pencil} tone="success" trend={{ changePercent: s?.draftsChange ?? 0, periodLabel: "vs last month" }} trendText={`+${s?.draftsChange ?? 0}`} />
-        <StatCard label="Views this month" loading={stats.isPending} value={(s?.views ?? 0).toLocaleString("en-NG")} icon={Eye} tone="pink" trend={{ changePercent: s?.viewsChange ?? 0, periodLabel: "vs last month" }} />
-        <StatCard label="Marked helpful" loading={stats.isPending} value={`${s?.helpful ?? 0}%`} icon={ThumbsUp} tone="warning" trend={{ changePercent: s?.helpfulChange ?? 0, periodLabel: "vs last month" }} />
+        <StatCard label="Published questions" loading={stats.isPending} value={String(s?.published ?? "")} icon={HelpCircle} tone="brand" trend={{ changePercent: s?.publishedThisMonth ?? 0, periodLabel: "this month" }} trendText={`+${s?.publishedThisMonth ?? 0}`} />
+        <StatCard label="Drafts" loading={stats.isPending} value={String(s?.drafts ?? "")} icon={Pencil} tone="success" trend={{ changePercent: s?.draftsThisMonth ?? 0, periodLabel: "new this month" }} trendText={`+${s?.draftsThisMonth ?? 0}`} />
+        <StatCard
+          label="Views this month"
+          loading={stats.isPending}
+          value={(s?.views ?? 0).toLocaleString("en-NG")}
+          icon={Eye}
+          tone="pink"
+          trend={s?.viewsChange != null ? { changePercent: s.viewsChange, periodLabel: "vs last month" } : undefined}
+        />
+        <StatCard
+          label="Marked helpful"
+          loading={stats.isPending}
+          value={s?.helpful != null ? `${Math.round(s.helpful)}%` : "—"}
+          icon={ThumbsUp}
+          tone="warning"
+          trend={s?.helpfulChange != null ? { changePercent: s.helpfulChange, periodLabel: "vs last month" } : undefined}
+          trendText={s?.helpfulChange != null ? `${s.helpfulChange >= 0 ? "+" : ""}${s.helpfulChange} pts` : undefined}
+        />
       </div>
 
       <Card className="grid overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -222,9 +260,16 @@ export function HelpCentreScreen() {
           {cats.isPending ? (
             <Skeleton className="m-4 h-64" />
           ) : (
-            <ul className="pb-3">
-              {cats.data?.map((c) => (
-                <li key={c.id}>
+            <SortableList
+              className="pb-3"
+              items={cats.data ?? []}
+              onReorder={(next) => {
+                qc.setQueryData(commsKeys.categories(), next);
+                reorderCats.mutate(next.map((c) => c.id), { onError: fail });
+              }}
+              renderItem={(c, handle) => (
+                <div className={cn("group flex items-center border-l-2 pl-1", c.id === categoryId ? "border-brand-500 bg-brand-50" : "border-transparent hover:bg-surface-page")}>
+                  <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100">{handle}</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -232,20 +277,20 @@ export function HelpCentreScreen() {
                       setSearch("");
                     }}
                     aria-current={c.id === categoryId}
-                    className={cn("flex w-full items-center gap-3 border-l-2 px-4 py-2.5 text-left", c.id === categoryId ? "border-brand-500 bg-brand-50" : "border-transparent hover:bg-surface-page")}
+                    className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-1 pr-4 text-left"
                   >
                     <CategoryTile icon={c.icon} color={c.color} />
                     <span className="min-w-0">
                       <span className={cn("block truncate text-sm", c.id === categoryId ? "font-medium text-ink" : "text-ink")}>{c.name}</span>
                       <span className="block text-xs text-ink-subtle">
-                        {c.questions} {c.questions === 1 ? "question" : "questions"}
+                        {c.published} published{c.drafts ? ` · ${c.drafts} ${c.drafts === 1 ? "draft" : "drafts"}` : ""}
                         {!c.visible && " · hidden"}
                       </span>
                     </span>
                   </button>
-                </li>
-              ))}
-            </ul>
+                </div>
+              )}
+            />
           )}
         </aside>
 
@@ -257,12 +302,18 @@ export function HelpCentreScreen() {
                 <div className="min-w-0 flex-1">
                   <h2 className="text-[15px] font-medium">{category.name}</h2>
                   <p className="truncate text-xs text-ink-subtle">
-                    {category.description} · {category.questions} {category.questions === 1 ? "question" : "questions"}
+                    {category.description ? `${category.description} · ` : ""}
+                    {category.questions} {category.questions === 1 ? "question" : "questions"}
                   </p>
                 </div>
                 <Button variant="outline" onClick={() => setCategoryDialog("edit")}>
                   Edit category
                 </Button>
+                {category.questions === 0 && (
+                  <Button variant="outline" aria-label="Delete category" onClick={() => setDeletingCat(category)} className="px-3 text-danger">
+                    <Trash2 className="size-4" aria-hidden />
+                  </Button>
+                )}
                 <OptionPicker
                   label="Visibility"
                   value={category.visible ? "published" : "hidden"}
@@ -285,6 +336,12 @@ export function HelpCentreScreen() {
                 <SearchInput aria-label="Search questions in this category" placeholder="Search questions in this category" value={search} onChange={(e) => setSearch(e.target.value)} wrapperClassName="w-full sm:w-auto sm:flex-1" />
                 <span className="text-xs text-ink-subtle">{debounced ? "Clear the search to reorder" : "Drag to reorder how members see them"}</span>
               </div>
+              {openQuestionId === NEW_QUESTION && categoryId && (
+                <div className="border-t border-line bg-surface-page/40">
+                  <p className="px-4 pb-1 pt-4 text-sm font-medium">New question in {category.name}</p>
+                  <QuestionEditor q={null} categoryId={categoryId} onDone={() => setOpenQuestionId(null)} />
+                </div>
+              )}
               {qs.isPending ? (
                 <Skeleton className="mx-5 mb-5 h-64" />
               ) : qs.data?.length ? (
@@ -294,7 +351,7 @@ export function HelpCentreScreen() {
                   onReorder={(next) => {
                     if (debounced) return;
                     qc.setQueryData(commsKeys.questions(categoryId ?? "", debounced), next);
-                    reorder.mutate(next.map((x) => x.id), { onError: fail });
+                    if (categoryId) reorder.mutate({ categoryId, ids: next.map((x) => x.id) }, { onError: fail });
                   }}
                   renderItem={(q, handle) => {
                     const open = openQuestionId === q.id;
@@ -306,7 +363,7 @@ export function HelpCentreScreen() {
                             <span className={cn("block truncate text-sm font-medium", q.question ? "text-ink" : "text-ink-subtle")}>{q.question || "New question"}</span>
                             <span className="block text-xs text-ink-subtle">
                               {q.status === "published"
-                                ? `Updated ${stamp(q.updatedAt)} by ${q.updatedBy} · ${q.views.toLocaleString("en-NG")} views · ${q.helpful}% helpful`
+                                ? `Updated ${stamp(q.updatedAt)}${q.updatedBy ? ` by ${q.updatedBy}` : ""} · ${q.views.toLocaleString("en-NG")} views · ${q.helpful != null ? `${Math.round(q.helpful)}% helpful` : "no votes yet"}`
                                 : `Not published yet · created ${stamp(q.createdAt)}`}
                             </span>
                           </button>
@@ -337,20 +394,20 @@ export function HelpCentreScreen() {
                                 id: "publish",
                                 label: q.status === "published" ? "Unpublish" : "Publish",
                                 icon: q.status === "published" ? <EyeOff className="size-4" aria-hidden /> : <FileText className="size-4" aria-hidden />,
-                                disabled: q.status === "draft" && (!q.question || !q.answer),
+                                disabled: q.status === "draft" && (q.question.trim().length < Q_MIN || !q.answer.trim()),
                                 onSelect: () => togglePublish(q),
                               },
                               { id: "delete", label: "Delete", tone: "danger", divider: true, icon: <Trash2 className="size-4" aria-hidden />, onSelect: () => setDeleting(q) },
                             ]}
                           />
                         </div>
-                        {open && <QuestionEditor key={`${q.id}-${q.updatedAt}`} q={q} onDone={() => setOpenQuestionId(null)} />}
+                        {open && <QuestionEditor key={`${q.id}-${q.updatedAt}`} q={q} categoryId={q.categoryId} onDone={() => setOpenQuestionId(null)} />}
                       </div>
                     );
                   }}
                 />
               ) : (
-                <p className="border-t border-line px-5 py-12 text-center text-sm text-ink-subtle">{debounced ? "No questions match." : "No questions yet. Use New question to add the first one."}</p>
+                openQuestionId !== NEW_QUESTION && <p className="border-t border-line px-5 py-12 text-center text-sm text-ink-subtle">{debounced ? "No questions match." : "No questions yet. Use New question to add the first one."}</p>
               )}
             </>
           ) : (
@@ -384,11 +441,34 @@ export function HelpCentreScreen() {
       />
 
       <DecisionDialog
+        open={deletingCat !== null}
+        icon={<Trash2 className="size-5" aria-hidden />}
+        tile="bg-danger-soft text-danger"
+        title="Delete this category?"
+        description={`${deletingCat?.name ?? "This category"} has no questions. Members stop seeing it straight away.`}
+        confirmLabel="Delete category"
+        confirmVariant="danger"
+        loading={delCat.isPending}
+        onCancel={() => setDeletingCat(null)}
+        onConfirm={() =>
+          deletingCat &&
+          delCat.mutate(deletingCat.id, {
+            onSuccess: () => {
+              toast({ tone: "success", title: "Category deleted", description: deletingCat.name });
+              setCategoryId(cats.data?.find((c) => c.id !== deletingCat.id)?.id ?? "");
+              setDeletingCat(null);
+            },
+            onError: fail,
+          })
+        }
+      />
+
+      <DecisionDialog
         open={moving !== null}
         icon={<FolderInput className="size-5" aria-hidden />}
         tile="bg-brand-50 text-brand-500"
         title="Move to another category"
-        description="It keeps its views and helpful score, and moves to the bottom of the new category."
+        description="It keeps its views and helpful score, and goes to the end of the new category."
         confirmLabel="Move it"
         loading={save.isPending}
         onCancel={() => setMoving(null)}

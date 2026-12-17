@@ -14,6 +14,7 @@ import { useToastStore } from "@/stores/toast-store";
 import {
   useChatSearch,
   useCircleChat,
+  useCircleSettings,
   useDeleteMessage,
   useIcMembers,
   useInnerCircleUi,
@@ -127,10 +128,16 @@ const scheduleWhen = (iso: string) => {
   return `${d.toLocaleDateString("en-CA", { timeZone: TZ }).replace(/-/g, "/")} at ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: TZ })}`;
 };
 
-function CircleMark() {
+/** The circle's photo from Circle settings, or the two-tone mark until one is set. */
+function CircleMark({ photoUrl }: { photoUrl?: string }) {
   return (
-    <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-100">
-      <span className="size-7 rounded-full bg-[linear-gradient(180deg,#8a84ee_50%,#5f55ec_50%)]" />
+    <span aria-hidden className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100">
+      {photoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photoUrl} alt="" className="size-full object-cover" />
+      ) : (
+        <span className="size-7 rounded-full bg-[linear-gradient(180deg,#8a84ee_50%,#5f55ec_50%)]" />
+      )}
     </span>
   );
 }
@@ -138,6 +145,8 @@ function CircleMark() {
 export function ConversationsScreen() {
   const toast = useToastStore((s) => s.push);
   const { messages, summary: chat, isPending, error } = useCircleChat();
+  const profile = useCircleSettings().data;
+  const circleName = profile?.name || chat?.name || "Inner Circle";
   const { data: upcoming } = useMeetings("upcoming");
   const { data: starred } = useStarred();
   const send = useSendMessage();
@@ -210,10 +219,10 @@ export function ConversationsScreen() {
           />
         </div>
         <button type="button" aria-current="true" className="flex w-full items-center gap-3 border-r-2 border-brand-500 bg-brand-50 px-4 py-4 text-left">
-          <CircleMark />
+          <CircleMark photoUrl={profile?.photoUrl} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-[15px] font-medium text-ink">{chat?.name ?? "Inner Circle"}</span>
+              <span className="truncate text-[15px] font-medium text-ink">{circleName}</span>
               {chat?.lastMessageAt && (
                 <time className="text-xs text-ink-subtle">{new Date(chat.lastMessageAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: TZ })}</time>
               )}
@@ -286,9 +295,9 @@ export function ConversationsScreen() {
 
       <section aria-label="Inner Circle chat" className="flex min-w-0 flex-col">
         <header className="flex items-center gap-3 border-b border-line px-6 py-4">
-          <CircleMark />
+          <CircleMark photoUrl={profile?.photoUrl} />
           <div className="min-w-0 flex-1">
-            <h2 className="font-heading text-lg font-medium">{chat?.name ?? "Inner Circle"}</h2>
+            <h2 className="font-heading text-lg font-medium">{circleName}</h2>
             <p className="text-sm text-ink-muted">
               {chat ? (
                 <>

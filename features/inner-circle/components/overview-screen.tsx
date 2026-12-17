@@ -2,6 +2,7 @@
 
 import { CalendarDays, Flag, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
@@ -36,7 +37,20 @@ export function OverviewScreen() {
   const react = useToggleReaction();
   const { data, isPending, error } = useIcOverview();
   const chat = useCircleChat();
-  const recent = chat.messages.filter((m) => m.body || m.imageUrl).slice(-3);
+  const recent = chat.messages.filter((m) => m.body || m.imageUrl).slice(-20);
+  // The list scrolls inside a fixed-height card: keep the newest message in view.
+  const scroller = useRef<HTMLDivElement>(null);
+  /** False once she scrolls up to read, so loading photos don't pull her back down. */
+  const atBottom = useRef(true);
+  const toBottom = () => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+  const lastId = recent.at(-1)?.id;
+  useEffect(() => {
+    atBottom.current = true;
+    toBottom();
+  }, [lastId]);
   const onReact = (messageId: string, emoji: string) => {
     const mine = chat.messages.find((m) => m.id === messageId)?.reactions.find((r) => r.emoji === emoji)?.mine ?? false;
     react.mutate({ messageId, emoji, on: !mine });
@@ -61,12 +75,20 @@ export function OverviewScreen() {
       </div>
 
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Card>
-          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+        <Card className="flex h-[640px] flex-col overflow-hidden">
+          <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-4">
             <h2 className="text-[15px] font-medium">Recent Conversations</h2>
             <ViewAll href="/community/inner-circle/conversations" />
           </div>
-          <div className="space-y-5 p-5">
+          <div
+            ref={scroller}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+            }}
+            onLoadCapture={() => atBottom.current && toBottom()}
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-5"
+          >
             {chat.isPending ? (
               <Skeleton className="h-64" />
             ) : chat.error ? (
@@ -76,6 +98,8 @@ export function OverviewScreen() {
             ) : (
               <MessageList messages={recent} onReact={onReact} />
             )}
+          </div>
+          <div className="shrink-0 border-t border-line p-5">
             <Composer label="Message the Inner Circle" onSend={(input) => send.mutateAsync(input)} sending={send.isPending} onVideo={() => openMeeting(true)} />
           </div>
         </Card>

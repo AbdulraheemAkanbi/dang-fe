@@ -12,7 +12,7 @@ import type {
   TierViews,
   TimeZoneMode,
 } from "@/features/content/types";
-import { isObj, num, rows, str } from "./moderation.contract";
+import { imageUrl, isObj, num, rows, str } from "./moderation.contract";
 
 /**
  * Response shapes for `/admin/content/*` and `/uploads`.
@@ -111,7 +111,7 @@ export function toContent(raw: unknown): ContentItem {
     title: str(v, "title") ?? "Untitled",
     description: str(v, "description", "summary") ?? "",
     article: str(v, "body", "article") ?? "",
-    coverUrl: str(v, "coverUrl", "cover.url", "coverUpload.url", "thumbnailUrl"),
+    coverUrl: imageUrl(v),
     videoUrl: str(v, "videoUrl"),
     audio:
       type === "audio" && audioUrl

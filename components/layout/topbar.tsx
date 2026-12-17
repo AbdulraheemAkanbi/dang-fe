@@ -29,7 +29,7 @@ export function Topbar() {
   // Settings lives under /notifications too, so the bell stays highlighted there.
   const onNotifications = pathname.startsWith('/notifications');
   // Same query the Notifications page opens with (team activity, every area), so the dot clears there.
-  const unreadNotifications = useNotifications({ tab: 'activity', search: '', unreadOnly: false, page: 1 }).data?.tabUnread.activity ?? 0;
+  const unreadNotifications = useNotifications({ tab: 'activity', search: '', unreadOnly: false, sort: 'newest', page: 1 }).data?.tabUnread.activity ?? 0;
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-white px-4 lg:px-6">

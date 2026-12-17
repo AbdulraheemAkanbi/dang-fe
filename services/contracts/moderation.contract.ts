@@ -45,6 +45,15 @@ type Obj = Record<string, unknown>;
 
 export const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * An uploaded picture's link. The API isn't consistent about the name (`imageUrl` on events,
+ * `coverImageUrl` on content and posts, `coverUrl` elsewhere), so every cover reader checks all of
+ * them. `first` names are tried before the shared list.
+ */
+export function imageUrl(o: unknown, ...first: string[]): string | undefined {
+  return str(o, ...first, "coverImageUrl", "imageUrl", "coverUrl", "cover.url", "coverImage.url", "coverUpload.url", "image.url", "thumbnailUrl");
+}
+
 /** Reads `a.b.c` from a loose object. */
 export function at(o: unknown, path: string): unknown {
   let cur: unknown = o;
