@@ -14,6 +14,7 @@ import {
   type SendMemberMessageInput,
   type ChangeMemberPlanInput,
   type WarnMemberInput,
+  type SuspendMemberInput,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
 
@@ -86,5 +87,19 @@ export const adminMembersService = {
     return http.post(`/admin/members/${encodeURIComponent(id)}/warn`, {
       body: input,
     });
+  },
+
+  /** [Moderator] Suspend a member: they can read but not post, reply or message. The 200 response has no documented shape. */
+  suspend(id: string, input: SuspendMemberInput): Promise<void> {
+    return http.post(`/admin/members/${encodeURIComponent(id)}/suspend`, {
+      body: input,
+    });
+  },
+
+  /** [Moderator] Lift a running suspension now. Takes no body. */
+  liftSuspension(id: string): Promise<void> {
+    return http.post(
+      `/admin/members/${encodeURIComponent(id)}/lift-suspension`,
+    );
   },
 };

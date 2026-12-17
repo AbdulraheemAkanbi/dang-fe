@@ -295,3 +295,17 @@ export interface WarnMemberInput {
   /** For other admins only, shown on the action log line. Up to 1000 characters. */
   internalNote?: string;
 }
+
+/** `POST /admin/members/{id}/suspend` request body (from Swagger). A suspended member can read but not post, reply or message. The 200 response has no documented shape. */
+export interface SuspendMemberInput {
+  /** The id of an active report reason, or one of the original codes (THREATS, HARASSMENT, SPAM, IMPERSONATION, PRIVACY, MISINFORMATION, OFF_TOPIC, OTHER). */
+  reason: string;
+  /** The exact words the member will read. Up to 1000 characters. */
+  memberMessage?: string;
+  /** For other admins only. Up to 1000 characters. */
+  internalNote?: string;
+  /** 24 hours, 7 days, 30 days, or CUSTOM (then `endsAt` is required). */
+  duration: "H24" | "D7" | "D30" | "CUSTOM";
+  /** ISO 8601, at most 365 days ahead. Required when `duration` is CUSTOM. */
+  endsAt?: string;
+}

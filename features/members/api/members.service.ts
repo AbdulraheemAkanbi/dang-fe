@@ -159,15 +159,23 @@ export const membersService = {
   },
 
   async setStatus(id: string, status: MemberStatus): Promise<Member> {
-    if (!isMockMode)
-      return apiRequest<Member>(`/members/${id}/status`, {
-        method: "PATCH",
-        body: { status },
+    if (status === "active") {
+      await adminMembersService.liftSuspension(id);
+    } else if (status === "suspended") {
+      // The dialog collects no reason or length, so it is filed under "OTHER" and lasts as long as the API
+      // allows (364 days); "Reactivate" lifts it sooner.
+      await adminMembersService.suspend(id, {
+        reason: "OTHER",
+        duration: "CUSTOM",
+        endsAt: new Date(Date.now() + 364 * 86_400_000).toISOString(),
       });
-    await delay(350);
-    const { member } = find(id);
-    member.status = status;
-    return { ...member };
+    } else {
+      throw new ApiError(
+        400,
+        "The API has no way to set a member to inactive.",
+      );
+    }
+    return toMember({ id, status });
   },
 
   async changePlan(id: string, plan: PlanId): Promise<Member> {
