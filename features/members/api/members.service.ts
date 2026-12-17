@@ -2,11 +2,13 @@ import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { GROWTH, memberStore, PLANS } from "../data/mock";
 import { adminMembersService } from "@/services/admin-members.service";
 import { uploadsService } from "@/services/uploads.service";
+import { paymentsService } from "@/services/payments.service";
 import {
   toMember,
   toMemberDetail,
   toMessageInput,
   toOverviewStats,
+  toPlan,
 } from "./member-mapper";
 import type {
   Member,
@@ -169,15 +171,31 @@ export const membersService = {
   },
 
   async changePlan(id: string, plan: PlanId): Promise<Member> {
-    if (!isMockMode)
-      return apiRequest<Member>(`/members/${id}/plan`, {
-        method: "PATCH",
-        body: { plan },
-      });
-    await delay(450);
-    const { member } = find(id);
-    member.plan = plan;
-    return { ...member };
+    // The API takes a plan id, not a tier name: find the live plan for that tier.
+    if (plan === "free")
+      throw new ApiError(400, "The API can’t move a member to the Free plan.");
+    const [plans, current] = await Promise.all([
+      paymentsService.listActivePlans(),
+      adminMembersService.getMember(id),
+    ]);
+    const target = plans.find((p) => p.tier === plan);
+    if (!target)
+      throw new ApiError(
+        400,
+        `${PLANS[plan].name} isn’t published with a price yet.`,
+      );
+    // A member on a plan keeps their current cycle; a FREE member must name the cycle of the checkout link.
+    const isFree = toPlan(current.profile?.membershipTier) === "free";
+    const billingCycle = isFree
+      ? target.monthlyPrice !== undefined
+        ? "MONTHLY"
+        : "ANNUAL"
+      : undefined;
+    await adminMembersService.changePlan(id, {
+      planId: target.id,
+      ...(billingCycle ? { billingCycle } : {}),
+    });
+    return toMember({ id, tier: plan.toUpperCase() });
   },
 
   async sendMessage(id: string, input: MessageInput): Promise<void> {

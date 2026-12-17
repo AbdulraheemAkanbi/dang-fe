@@ -21,7 +21,7 @@ import type {
 const PLAN_IDS: readonly PlanId[] = ["free", "baby", "boss", "leader"];
 
 /** API tiers are FREE, BABY, BOSS, LEADER. */
-const toPlan = (tier?: string | null): PlanId =>
+export const toPlan = (tier?: string | null): PlanId =>
   PLAN_IDS.find((p) => p === tier?.toLowerCase()) ?? "free";
 
 /** API statuses: active, inactive, suspended, banned. The UI type has no "banned", so it shows as suspended. */

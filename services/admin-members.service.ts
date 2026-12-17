@@ -12,6 +12,7 @@ import {
   type ListAdminMemberActivityParams,
   type ListAdminMembersParams,
   type SendMemberMessageInput,
+  type ChangeMemberPlanInput,
 } from "./contracts/admin-members.contract";
 import { http } from "./core/http-client";
 
@@ -62,6 +63,16 @@ export const adminMembersService = {
   /** [Admin] Send a member a direct message (in-app, email or both). The 201 response has no documented shape, so nothing is read from it. */
   sendMessage(id: string, input: SendMemberMessageInput): Promise<void> {
     return http.post(`/admin/members/${encodeURIComponent(id)}/message`, {
+      body: input,
+    });
+  },
+
+  /**
+   * [Admin] Change a member's membership. A member with a plan is switched; a FREE member gets an
+   * in-app notice and an email with a pay link instead. The 200 response has no documented shape.
+   */
+  changePlan(id: string, input: ChangeMemberPlanInput): Promise<void> {
+    return http.post(`/admin/members/${encodeURIComponent(id)}/change-plan`, {
       body: input,
     });
   },

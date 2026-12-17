@@ -274,3 +274,11 @@ export interface SendMemberMessageInput {
   /** Upload id of a confirmed MEMBER_MESSAGE_ATTACHMENT upload (PDF, JPG, PNG or WebP, up to 5 MB). */
   attachmentUploadId?: string;
 }
+
+/** `POST /admin/members/{id}/change-plan` request body (from Swagger). The 200 response has no documented shape. */
+export interface ChangeMemberPlanInput {
+  /** A published plan with a price (uuid). */
+  planId: string;
+  /** Omit to keep the current cycle. Required for a FREE member (the cycle of their checkout link). */
+  billingCycle?: "MONTHLY" | "ANNUAL";
+}
