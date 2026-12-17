@@ -182,3 +182,9 @@ export interface ListAdminSpacesParams {
   /** The category name, e.g. "Finance". */
   category?: string;
 }
+
+/** `POST /admin/spaces/{id}/delete` request body (from Swagger). The 200 response has no documented shape. */
+export interface DeleteAdminSpaceInput {
+  /** The space's exact name, as typed to confirm. */
+  confirmName: string;
+}

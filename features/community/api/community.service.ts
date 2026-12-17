@@ -170,6 +170,17 @@ export const communityService = {
   },
 
   async updateSpace(id: string, update: SpaceUpdate): Promise<Space> {
+    // Archive and Restore send only `isActive`; they have their own endpoints.
+    const { isActive, ...fields } = update;
+    if (
+      isActive !== undefined &&
+      Object.values(fields).every((v) => v === undefined)
+    ) {
+      if (isActive) await adminSpacesService.restore(id);
+      else await adminSpacesService.archive(id);
+      const s = await adminSpacesService.getSpace(id);
+      return toAdminSpace(s, s.createdBy?.profile?.displayName ?? "");
+    }
     const category = update.categoryId
       ? (SPACE_CATEGORIES.find((c) => c.id === update.categoryId)?.name ??
         update.categoryId)
@@ -185,14 +196,9 @@ export const communityService = {
   },
 
   async deleteSpace(id: string): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${id}`, { method: "DELETE" });
-    await delay(450);
-    const index = spaceStore.findIndex((s) => s.id === id);
-    if (index === -1) throw new ApiError(404, "Space not found");
-    spaceStore.splice(index, 1);
-    memberStore.delete(id);
-    postStore.delete(id);
+    // The dialog only enables Delete once the admin has typed the exact name, so the API gets that same name.
+    const space = await adminSpacesService.getSpace(id);
+    await adminSpacesService.deleteSpace(id, { confirmName: space.name });
   },
 
   /** Every member of one role, matching the search. Paging and status are applied later by `pageMembers`. */

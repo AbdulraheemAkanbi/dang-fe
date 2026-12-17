@@ -14,6 +14,7 @@ import {
   type ListAdminSpaceMembersParams,
   type ListAdminSpacesParams,
   type SetAdminSpaceRoleInput,
+  type DeleteAdminSpaceInput,
 } from "./contracts/admin-spaces.contract";
 import { http } from "./core/http-client";
 
@@ -82,5 +83,20 @@ export const adminSpacesService = {
     return http.get(`/admin/spaces/${enc(id)}`, {
       schema: adminSpaceDetailSchema,
     });
+  },
+
+  /** [Admin] Archive: hidden from members, no new posts, nothing deleted. Takes no body. */
+  archive(id: string): Promise<void> {
+    return http.post(`/admin/spaces/${enc(id)}/archive`);
+  },
+
+  /** [Admin] Restore an archived space. Takes no body. */
+  restore(id: string): Promise<void> {
+    return http.post(`/admin/spaces/${enc(id)}/restore`);
+  },
+
+  /** [Admin] Delete permanently (the name must be typed). Posts, replies and memberships go with it. */
+  deleteSpace(id: string, input: DeleteAdminSpaceInput): Promise<void> {
+    return http.post(`/admin/spaces/${enc(id)}/delete`, { body: input });
   },
 };
