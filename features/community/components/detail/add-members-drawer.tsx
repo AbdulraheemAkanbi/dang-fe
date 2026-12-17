@@ -46,7 +46,7 @@ export function AddMembersDrawer({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const debounced = useDebouncedValue(search);
-  const candidates = useMemberCandidates(spaceId, debounced, open);
+  const candidates = useMemberCandidates(spaceId, debounced, open, role);
   const add = useAddMembers(spaceId);
   const toast = useToastStore((s) => s.push);
 
@@ -85,7 +85,7 @@ export function AddMembersDrawer({
             title: `Couldn’t add ${copy.noun}`,
             description: "Please try again.",
           }),
-      }
+      },
     );
 
   const items = candidates.data ?? [];

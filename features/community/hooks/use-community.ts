@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { communityService, pageMembers } from "../api/community.service";
+import { communityService } from "../api/community.service";
 import type { MemberFilters } from "../schemas/member-filters.schema";
 import type { SpaceFilters } from "../schemas/space-filters.schema";
 import type {
@@ -21,10 +21,10 @@ export const communityKeys = {
   spaces: (filters: SpaceFilters) =>
     [...communityKeys.all, "spaces", filters] as const,
   space: (id: string) => [...communityKeys.all, "space", id] as const,
-  members: (id: string, role: MemberRole, search: string) =>
-    [...communityKeys.all, "space", id, "members", role, search] as const,
-  candidates: (id: string, search: string) =>
-    [...communityKeys.all, "space", id, "candidates", search] as const,
+  members: (id: string, filters: MemberFilters) =>
+    [...communityKeys.all, "space", id, "members", filters] as const,
+  candidates: (id: string, search: string, role: MemberRole) =>
+    [...communityKeys.all, "space", id, "candidates", role, search] as const,
   posts: (id: string) => [...communityKeys.all, "space", id, "posts"] as const,
   pending: (id: string, search: string) =>
     [...communityKeys.all, "space", id, "pending", search] as const,
@@ -56,12 +56,8 @@ export function useSpace(id: string) {
 
 export function useSpaceMembers(id: string, filters: MemberFilters) {
   return useQuery({
-    queryKey: communityKeys.members(id, filters.role, filters.search),
-    queryFn: () =>
-      communityService.listAllMembers(id, filters.role, filters.search),
-    // Page and page size are applied here, so they never refetch.
-    // Status is ignored: the API has no status field.
-    select: (all) => pageMembers(all, { ...filters, status: "all" }),
+    queryKey: communityKeys.members(id, filters),
+    queryFn: () => communityService.listMembers(id, filters),
     placeholderData: keepPreviousData,
   });
 }
@@ -70,10 +66,11 @@ export function useMemberCandidates(
   id: string,
   search: string,
   enabled: boolean,
+  role: MemberRole = "member",
 ) {
   return useQuery({
-    queryKey: communityKeys.candidates(id, search),
-    queryFn: () => communityService.listCandidates(id, search),
+    queryKey: communityKeys.candidates(id, search, role),
+    queryFn: () => communityService.listCandidates(id, search, role),
     enabled,
   });
 }

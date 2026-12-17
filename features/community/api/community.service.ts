@@ -1,12 +1,11 @@
 import { spacesService } from "@/services/spaces.service";
 import { toSpace } from "./space-mapper";
-import { toSpaceMember } from "./member-mapper";
+import { toAdminSpaceMember, toSpaceMember } from "./member-mapper";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
-import type { Paginated } from "@/types/common";
+import { adminSpacesService } from "@/services/admin-spaces.service";
 import {
   ADMIN_AUTHOR,
-  candidateStore,
   memberStore,
   overviewMock,
   pendingStore,
@@ -16,6 +15,7 @@ import {
 import { SPACE_CATEGORIES } from "../data/options";
 import type { MemberFilters } from "../schemas/member-filters.schema";
 import type { SpaceFilters } from "../schemas/space-filters.schema";
+import type { Paginated } from "@/types/common";
 import type {
   CommunityOverview,
   MemberCandidate,
@@ -69,13 +69,6 @@ const matchesStatus = (
   status: "all" | "active" | "inactive",
   isActive: boolean,
 ): boolean => status === "all" || isActive === (status === "active");
-
-function syncCounts(space: Space): void {
-  const members = memberStore.get(space.id) ?? [];
-  space.memberCount = members.length;
-  space.moderatorCount = members.filter((m) => m.role === "moderator").length;
-  space.updatedAt = new Date().toISOString();
-}
 
 /** The API's maximum page size for GET /spaces/{id}/members. */
 const MEMBER_PAGE_LIMIT = 100;
@@ -203,28 +196,43 @@ export const communityService = {
     spaceId: string,
     filters: MemberFilters,
   ): Promise<MemberList> {
-    return pageMembers(
-      await fetchAllMembers(spaceId, filters.role, filters.search),
-      filters,
-    );
+    const page = await adminSpacesService.getMembers(spaceId, {
+      page: filters.page,
+      pageSize: filters.pageSize,
+      q: filters.search.trim().replace(/^@/, "") || undefined,
+      role: filters.role === "moderator" ? "moderators" : "members",
+      status: filters.status,
+    });
+    return {
+      items: page.items.map(toAdminSpaceMember),
+      page: page.page,
+      pageSize: page.pageSize,
+      totalItems: page.total,
+      totalPages: page.totalPages,
+      counts: {
+        all: page.counts?.all ?? page.total,
+        active: page.counts?.active ?? 0,
+        inactive: page.counts?.inactive ?? 0,
+      },
+    };
   },
 
   async listCandidates(
     spaceId: string,
     search: string,
+    role: MemberRole = "member",
   ): Promise<MemberCandidate[]> {
-    if (!isMockMode)
-      return apiRequest<MemberCandidate[]>(`/spaces/${spaceId}/candidates`, {
-        query: { search },
-      });
-    await delay(200);
-    const q = search.toLowerCase();
-    return candidateStore.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.username.toLowerCase().includes(q),
-    );
+    // "members": people not in the space yet. "moderators": people who are not moderators yet.
+    const page = await adminSpacesService.getCandidates(spaceId, {
+      q: search.trim().replace(/^@/, "") || undefined,
+      role: role === "moderator" ? "moderators" : "members",
+      pageSize: 20,
+    });
+    return page.items.map((c) => ({
+      id: c.userId,
+      name: c.displayName ?? "Unnamed member",
+      username: c.handle ? `@${c.handle}` : "",
+    }));
   },
 
   async addMembers(
@@ -232,39 +240,18 @@ export const communityService = {
     userIds: string[],
     role: MemberRole,
   ): Promise<void> {
-    // The API invites one person per request, so send one call per selected user.
-    // Invite always adds a plain member; on the Moderators tab we then promote them.
-    const results = await Promise.allSettled(
-      userIds.map(async (userId) => {
-        const membership = await spacesService.inviteMember(spaceId, {
-          userId,
-        });
-        if (role === "moderator" && membership.role !== "MODERATOR")
-          await spacesService.assignRole(spaceId, membership.id, {
-            role: "MODERATOR",
-          });
-      }),
-    );
-    const failed = results.filter((r) => r.status === "rejected").length;
-    if (failed > 0)
-      throw new ApiError(
-        0,
-        `${failed} of ${userIds.length} couldn’t be added.`,
-      );
+    // One call adds up to 100 people; split longer lists.
+    for (let i = 0; i < userIds.length; i += 100) {
+      await adminSpacesService.addMembers(spaceId, {
+        userIds: userIds.slice(i, i + 100),
+        role: role === "moderator" ? "MODERATOR" : "MEMBER",
+      });
+    }
   },
 
   async removeMember(spaceId: string, memberId: string): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/members/${memberId}`, {
-        method: "DELETE",
-      });
-    await delay(350);
-    const space = findSpace(spaceId);
-    memberStore.set(
-      spaceId,
-      (memberStore.get(spaceId) ?? []).filter((m) => m.id !== memberId),
-    );
-    syncCounts(space);
+    // `memberId` is the user's id: the Members tab lists people by `userId`.
+    await adminSpacesService.removeMember(spaceId, memberId);
   },
 
   async setMemberRole(
@@ -272,7 +259,8 @@ export const communityService = {
     memberId: string,
     role: MemberRole,
   ): Promise<void> {
-    await spacesService.assignRole(spaceId, memberId, {
+    // `memberId` is the user's id: the Members tab lists people by `userId`.
+    await adminSpacesService.setRole(spaceId, memberId, {
       role: role === "moderator" ? "MODERATOR" : "MEMBER",
     });
   },
