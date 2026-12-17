@@ -21,7 +21,7 @@ export function toSpace(s: ApiSpace): Space {
     },
     minimumTier: "free",
     isActive: !s.archivedAt,
-    coverUrl: "/images/course-cover.png",
+    coverUrl: s.coverImageUrl ?? "/images/course-cover.png",
     coverFileName: "",
     guidelines: Array.isArray(s.guidelines)
       ? s.guidelines

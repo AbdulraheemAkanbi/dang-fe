@@ -16,6 +16,7 @@ import {
   type SetAdminSpaceRoleInput,
   type DeleteAdminSpaceInput,
   type PostAsDangInput,
+  type SetAdminSpaceCoverInput,
 } from "./contracts/admin-spaces.contract";
 import { http } from "./core/http-client";
 
@@ -104,5 +105,9 @@ export const adminSpacesService = {
   /** [Admin] Post as DANG in a space (live straight away; members see DANG, not the admin). */
   postAsDang(id: string, input: PostAsDangInput): Promise<void> {
     return http.post(`/admin/spaces/${enc(id)}/posts`, { body: input });
+  },
+  /** [Admin] Set the cover image from a confirmed SPACE_COVER upload. */
+  setCover(id: string, input: SetAdminSpaceCoverInput): Promise<void> {
+    return http.post(`/admin/spaces/${enc(id)}/cover`, { body: input });
   },
 };

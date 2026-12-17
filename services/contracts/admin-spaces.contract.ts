@@ -194,3 +194,9 @@ export interface PostAsDangInput {
   /** 1 to 2000 characters. */
   body: string;
 }
+
+/** `POST /admin/spaces/{id}/cover` request body (from Swagger). The 200 response has no documented shape. */
+export interface SetAdminSpaceCoverInput {
+  /** A confirmed SPACE_COVER upload id. */
+  uploadId: string;
+}

@@ -4,6 +4,7 @@ import { toAdminSpaceMember, toSpaceMember } from "./member-mapper";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
 import { adminSpacesService } from "@/services/admin-spaces.service";
+import { isLocalFile, uploadsService } from "@/services/uploads.service";
 import {
   ADMIN_AUTHOR,
   memberStore,
@@ -115,6 +116,26 @@ const percentChange = (today: number, yesterday: number): number =>
     ? 0
     : Math.round(((today - yesterday) / yesterday) * 1000) / 10;
 
+/** Uploads a cover picked in the browser (a data: URL) and sets it on the space. */
+async function applyCover(
+  spaceId: string,
+  localUrl: string,
+  done: string,
+): Promise<void> {
+  try {
+    const uploadId = await uploadsService.uploadFromUrl(
+      localUrl,
+      "SPACE_COVER",
+    );
+    await adminSpacesService.setCover(spaceId, { uploadId });
+  } catch (e) {
+    throw new ApiError(
+      0,
+      `${done}, but the cover couldn’t be uploaded${e instanceof Error && e.message ? `: ${e.message}` : "."}`,
+    );
+  }
+}
+
 export const communityService = {
   async getOverview(): Promise<CommunityOverview> {
     return toCommunityOverview(await adminSpacesService.getStats());
@@ -156,17 +177,18 @@ export const communityService = {
     const category =
       SPACE_CATEGORIES.find((c) => c.id === input.categoryId)?.name ??
       input.categoryId;
-    return toSpace(
-      await spacesService.createSpace({
-        name: input.name,
-        description: input.description,
-        category,
-        guidelines: input.guidelines?.join("\n"),
-        type: "CHANNEL",
-        minTier: "FREE",
-        isPrivate: false,
-      }),
-    );
+    const created = await spacesService.createSpace({
+      name: input.name,
+      description: input.description,
+      category,
+      guidelines: input.guidelines?.join("\n"),
+      type: "CHANNEL",
+      minTier: "FREE",
+      isPrivate: false,
+    });
+    if (isLocalFile(input.coverUrl))
+      await applyCover(created.id, input.coverUrl, "The space was created");
+    return toSpace(created);
   },
 
   async updateSpace(id: string, update: SpaceUpdate): Promise<Space> {
@@ -185,14 +207,15 @@ export const communityService = {
       ? (SPACE_CATEGORIES.find((c) => c.id === update.categoryId)?.name ??
         update.categoryId)
       : undefined;
-    return toSpace(
-      await spacesService.updateSpace(id, {
-        name: update.name,
-        description: update.description,
-        category,
-        guidelines: update.guidelines?.join("\n"),
-      }),
-    );
+    const updated = await spacesService.updateSpace(id, {
+      name: update.name,
+      description: update.description,
+      category,
+      guidelines: update.guidelines?.join("\n"),
+    });
+    if (isLocalFile(update.coverUrl))
+      await applyCover(id, update.coverUrl, "Your changes were saved");
+    return toSpace(updated);
   },
 
   async deleteSpace(id: string): Promise<void> {
