@@ -188,3 +188,9 @@ export interface DeleteAdminSpaceInput {
   /** The space's exact name, as typed to confirm. */
   confirmName: string;
 }
+
+/** `POST /admin/spaces/{id}/posts` request body (from Swagger). Posts as DANG, live straight away; members see DANG, not the admin. The 201 response has no documented shape. */
+export interface PostAsDangInput {
+  /** 1 to 2000 characters. */
+  body: string;
+}

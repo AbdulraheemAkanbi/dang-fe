@@ -294,29 +294,28 @@ export const communityService = {
   },
 
   async createPost(spaceId: string, input: NewPostInput): Promise<SpacePost> {
-    if (!isMockMode)
-      return apiRequest<SpacePost>(`/spaces/${spaceId}/posts`, {
-        method: "POST",
-        body: input,
-      });
-    await delay(400);
-    const space = findSpace(spaceId);
-    const post: SpacePost = {
+    const body = input.body.trim();
+    if (body.length > 2000)
+      throw new ApiError(400, "Posts can be up to 2000 characters.");
+    // The endpoint takes text only; refusing is better than posting without the photos.
+    if (input.images.length > 0 || input.attachments.length > 0)
+      throw new ApiError(
+        400,
+        "The API only accepts text posts for now. Remove the photos and files.",
+      );
+    await adminSpacesService.postAsDang(spaceId, { body });
+    // The response has no documented shape, so this stands in until the feed refetches.
+    return {
       id: createId(),
       spaceId,
       author: ADMIN_AUTHOR,
-      body: input.body.trim(),
-      images: input.images,
-      attachments: input.attachments,
-      tag: `#${space.category.name}`,
+      body,
+      tag: "",
       createdAt: new Date().toISOString(),
       isPinned: false,
       likeCount: 0,
       replyCount: 0,
     };
-    postStore.set(spaceId, [post, ...(postStore.get(spaceId) ?? [])]);
-    space.postCount += 1;
-    return post;
   },
 
   async setPostPinned(

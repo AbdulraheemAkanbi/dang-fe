@@ -15,6 +15,7 @@ import {
   type ListAdminSpacesParams,
   type SetAdminSpaceRoleInput,
   type DeleteAdminSpaceInput,
+  type PostAsDangInput,
 } from "./contracts/admin-spaces.contract";
 import { http } from "./core/http-client";
 
@@ -98,5 +99,10 @@ export const adminSpacesService = {
   /** [Admin] Delete permanently (the name must be typed). Posts, replies and memberships go with it. */
   deleteSpace(id: string, input: DeleteAdminSpaceInput): Promise<void> {
     return http.post(`/admin/spaces/${enc(id)}/delete`, { body: input });
+  },
+
+  /** [Admin] Post as DANG in a space (live straight away; members see DANG, not the admin). */
+  postAsDang(id: string, input: PostAsDangInput): Promise<void> {
+    return http.post(`/admin/spaces/${enc(id)}/posts`, { body: input });
   },
 };
