@@ -173,7 +173,8 @@ export const communityService = {
   },
 
   async getSpace(id: string): Promise<Space> {
-    return toSpace(await spacesService.getSpace(id));
+    const s = await adminSpacesService.getSpace(id);
+    return toAdminSpace(s, s.createdBy?.profile?.displayName ?? "");
   },
 
   async createSpace(input: SpaceInput): Promise<Space> {
