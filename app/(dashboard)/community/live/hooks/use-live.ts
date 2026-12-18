@@ -52,8 +52,9 @@ export function useToggleRoomLike() {
 
 export function useEndLiveRoom() {
   const qc = useQueryClient();
-  return useMutation<void, Error, string>({
-    mutationFn: (roomId) => liveService.endRoom(roomId),
+  return useMutation<void, Error, LiveRoom>({
+    mutationFn: (room) =>
+      liveService.endRoom(room.id, room.spaceId, room.status === "live"),
     onSuccess: () => qc.invalidateQueries({ queryKey: liveKeys.all }),
   });
 }
