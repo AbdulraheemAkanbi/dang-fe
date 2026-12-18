@@ -1,14 +1,13 @@
 import { spacesService } from "@/services/spaces.service";
-import { toSpace } from "./space-mapper";
-import { toSpaceMember } from "./member-mapper";
+import { toAdminSpace, toCommunityOverview, toSpace } from "./space-mapper";
+import { toAdminSpaceMember, toSpaceMember } from "./member-mapper";
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
-import type { Paginated } from "@/types/common";
+import { adminSpacesService } from "@/services/admin-spaces.service";
+import { isLocalFile, uploadsService } from "@/services/uploads.service";
 import {
   ADMIN_AUTHOR,
-  candidateStore,
   memberStore,
-  overviewMock,
   pendingStore,
   postStore,
   spaceStore,
@@ -16,6 +15,7 @@ import {
 import { SPACE_CATEGORIES } from "../data/options";
 import type { MemberFilters } from "../schemas/member-filters.schema";
 import type { SpaceFilters } from "../schemas/space-filters.schema";
+import type { Paginated } from "@/types/common";
 import type {
   CommunityOverview,
   MemberCandidate,
@@ -70,13 +70,6 @@ const matchesStatus = (
   isActive: boolean,
 ): boolean => status === "all" || isActive === (status === "active");
 
-function syncCounts(space: Space): void {
-  const members = memberStore.get(space.id) ?? [];
-  space.memberCount = members.length;
-  space.moderatorCount = members.filter((m) => m.role === "moderator").length;
-  space.updatedAt = new Date().toISOString();
-}
-
 /** The API's maximum page size for GET /spaces/{id}/members. */
 const MEMBER_PAGE_LIMIT = 100;
 /** Safety cap: stops a bad cursor from looping forever (20 × 100 = 2,000 members). */
@@ -117,29 +110,62 @@ export function pageMembers(
   };
 }
 
+/** Percent change from yesterday to today. 0 when yesterday was 0 (nothing to compare with). */
+const percentChange = (today: number, yesterday: number): number =>
+  yesterday === 0
+    ? 0
+    : Math.round(((today - yesterday) / yesterday) * 1000) / 10;
+
+/** Uploads a cover picked in the browser (a data: URL) and sets it on the space. */
+async function applyCover(
+  spaceId: string,
+  localUrl: string,
+  done: string,
+): Promise<void> {
+  try {
+    const uploadId = await uploadsService.uploadFromUrl(
+      localUrl,
+      "SPACE_COVER",
+    );
+    await adminSpacesService.setCover(spaceId, { uploadId });
+  } catch (e) {
+    throw new ApiError(
+      0,
+      `${done}, but the cover couldn’t be uploaded${e instanceof Error && e.message ? `: ${e.message}` : "."}`,
+    );
+  }
+}
+
 export const communityService = {
   async getOverview(): Promise<CommunityOverview> {
-    if (!isMockMode) return apiRequest<CommunityOverview>("/spaces/overview");
-    await delay();
-    return overviewMock;
+    return toCommunityOverview(await adminSpacesService.getStats());
   },
 
   async listSpaces(filters: SpaceFilters): Promise<SpaceList> {
-    // The API returns a plain array and only filters by category,
-    // so search, status and paging happen here.
-    const all = (await spacesService.getSpaces()).map(toSpace);
-    const q = filters.search.toLowerCase();
-    const base = all.filter(
-      (s) =>
-        (!q || s.name.toLowerCase().includes(q)) &&
-        (!filters.category || s.category.id === filters.category),
-    );
-    const matches = base.filter((s) =>
-      matchesStatus(filters.status, s.isActive),
-    );
+    // The API takes the category by name, and calls the UI's "inactive" spaces "archived".
+    const category = filters.category
+      ? (SPACE_CATEGORIES.find((c) => c.id === filters.category)?.name ??
+        filters.category)
+      : undefined;
+    const page = await adminSpacesService.listSpaces({
+      page: filters.page,
+      pageSize: filters.pageSize,
+      q: filters.search.trim() || undefined,
+      status: filters.status === "inactive" ? "archived" : filters.status,
+      category,
+    });
+    const c = page.statusCounts;
     return {
-      ...paginate(matches, filters.page, filters.pageSize),
-      counts: countByStatus(base, (s) => s.isActive),
+      items: page.items.map((s) => toAdminSpace(s)),
+      page: page.page,
+      pageSize: page.pageSize,
+      totalItems: page.total,
+      totalPages: page.totalPages,
+      counts: {
+        all: c?.all ?? page.total,
+        active: c?.active ?? 0,
+        inactive: c?.archived ?? 0,
+      },
     };
   },
 
@@ -151,43 +177,51 @@ export const communityService = {
     const category =
       SPACE_CATEGORIES.find((c) => c.id === input.categoryId)?.name ??
       input.categoryId;
-    return toSpace(
-      await spacesService.createSpace({
-        name: input.name,
-        description: input.description,
-        category,
-        guidelines: input.guidelines?.join("\n"),
-        type: "CHANNEL",
-        minTier: "FREE",
-        isPrivate: false,
-      }),
-    );
+    const created = await spacesService.createSpace({
+      name: input.name,
+      description: input.description,
+      category,
+      guidelines: input.guidelines?.join("\n"),
+      type: "CHANNEL",
+      minTier: "FREE",
+      isPrivate: false,
+    });
+    if (isLocalFile(input.coverUrl))
+      await applyCover(created.id, input.coverUrl, "The space was created");
+    return toSpace(created);
   },
 
   async updateSpace(id: string, update: SpaceUpdate): Promise<Space> {
+    // Archive and Restore send only `isActive`; they have their own endpoints.
+    const { isActive, ...fields } = update;
+    if (
+      isActive !== undefined &&
+      Object.values(fields).every((v) => v === undefined)
+    ) {
+      if (isActive) await adminSpacesService.restore(id);
+      else await adminSpacesService.archive(id);
+      const s = await adminSpacesService.getSpace(id);
+      return toAdminSpace(s, s.createdBy?.profile?.displayName ?? "");
+    }
     const category = update.categoryId
       ? (SPACE_CATEGORIES.find((c) => c.id === update.categoryId)?.name ??
         update.categoryId)
       : undefined;
-    return toSpace(
-      await spacesService.updateSpace(id, {
-        name: update.name,
-        description: update.description,
-        category,
-        guidelines: update.guidelines?.join("\n"),
-      }),
-    );
+    const updated = await spacesService.updateSpace(id, {
+      name: update.name,
+      description: update.description,
+      category,
+      guidelines: update.guidelines?.join("\n"),
+    });
+    if (isLocalFile(update.coverUrl))
+      await applyCover(id, update.coverUrl, "Your changes were saved");
+    return toSpace(updated);
   },
 
   async deleteSpace(id: string): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${id}`, { method: "DELETE" });
-    await delay(450);
-    const index = spaceStore.findIndex((s) => s.id === id);
-    if (index === -1) throw new ApiError(404, "Space not found");
-    spaceStore.splice(index, 1);
-    memberStore.delete(id);
-    postStore.delete(id);
+    // The dialog only enables Delete once the admin has typed the exact name, so the API gets that same name.
+    const space = await adminSpacesService.getSpace(id);
+    await adminSpacesService.deleteSpace(id, { confirmName: space.name });
   },
 
   /** Every member of one role, matching the search. Paging and status are applied later by `pageMembers`. */
@@ -203,28 +237,43 @@ export const communityService = {
     spaceId: string,
     filters: MemberFilters,
   ): Promise<MemberList> {
-    return pageMembers(
-      await fetchAllMembers(spaceId, filters.role, filters.search),
-      filters,
-    );
+    const page = await adminSpacesService.getMembers(spaceId, {
+      page: filters.page,
+      pageSize: filters.pageSize,
+      q: filters.search.trim().replace(/^@/, "") || undefined,
+      role: filters.role === "moderator" ? "moderators" : "members",
+      status: filters.status,
+    });
+    return {
+      items: page.items.map(toAdminSpaceMember),
+      page: page.page,
+      pageSize: page.pageSize,
+      totalItems: page.total,
+      totalPages: page.totalPages,
+      counts: {
+        all: page.counts?.all ?? page.total,
+        active: page.counts?.active ?? 0,
+        inactive: page.counts?.inactive ?? 0,
+      },
+    };
   },
 
   async listCandidates(
     spaceId: string,
     search: string,
+    role: MemberRole = "member",
   ): Promise<MemberCandidate[]> {
-    if (!isMockMode)
-      return apiRequest<MemberCandidate[]>(`/spaces/${spaceId}/candidates`, {
-        query: { search },
-      });
-    await delay(200);
-    const q = search.toLowerCase();
-    return candidateStore.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.username.toLowerCase().includes(q),
-    );
+    // "members": people not in the space yet. "moderators": people who are not moderators yet.
+    const page = await adminSpacesService.getCandidates(spaceId, {
+      q: search.trim().replace(/^@/, "") || undefined,
+      role: role === "moderator" ? "moderators" : "members",
+      pageSize: 20,
+    });
+    return page.items.map((c) => ({
+      id: c.userId,
+      name: c.displayName ?? "Unnamed member",
+      username: c.handle ? `@${c.handle}` : "",
+    }));
   },
 
   async addMembers(
@@ -232,39 +281,18 @@ export const communityService = {
     userIds: string[],
     role: MemberRole,
   ): Promise<void> {
-    // The API invites one person per request, so send one call per selected user.
-    // Invite always adds a plain member; on the Moderators tab we then promote them.
-    const results = await Promise.allSettled(
-      userIds.map(async (userId) => {
-        const membership = await spacesService.inviteMember(spaceId, {
-          userId,
-        });
-        if (role === "moderator" && membership.role !== "MODERATOR")
-          await spacesService.assignRole(spaceId, membership.id, {
-            role: "MODERATOR",
-          });
-      }),
-    );
-    const failed = results.filter((r) => r.status === "rejected").length;
-    if (failed > 0)
-      throw new ApiError(
-        0,
-        `${failed} of ${userIds.length} couldn’t be added.`,
-      );
+    // One call adds up to 100 people; split longer lists.
+    for (let i = 0; i < userIds.length; i += 100) {
+      await adminSpacesService.addMembers(spaceId, {
+        userIds: userIds.slice(i, i + 100),
+        role: role === "moderator" ? "MODERATOR" : "MEMBER",
+      });
+    }
   },
 
   async removeMember(spaceId: string, memberId: string): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/members/${memberId}`, {
-        method: "DELETE",
-      });
-    await delay(350);
-    const space = findSpace(spaceId);
-    memberStore.set(
-      spaceId,
-      (memberStore.get(spaceId) ?? []).filter((m) => m.id !== memberId),
-    );
-    syncCounts(space);
+    // `memberId` is the user's id: the Members tab lists people by `userId`.
+    await adminSpacesService.removeMember(spaceId, memberId);
   },
 
   async setMemberRole(
@@ -272,7 +300,8 @@ export const communityService = {
     memberId: string,
     role: MemberRole,
   ): Promise<void> {
-    await spacesService.assignRole(spaceId, memberId, {
+    // `memberId` is the user's id: the Members tab lists people by `userId`.
+    await adminSpacesService.setRole(spaceId, memberId, {
       role: role === "moderator" ? "MODERATOR" : "MEMBER",
     });
   },
@@ -288,29 +317,28 @@ export const communityService = {
   },
 
   async createPost(spaceId: string, input: NewPostInput): Promise<SpacePost> {
-    if (!isMockMode)
-      return apiRequest<SpacePost>(`/spaces/${spaceId}/posts`, {
-        method: "POST",
-        body: input,
-      });
-    await delay(400);
-    const space = findSpace(spaceId);
-    const post: SpacePost = {
+    const body = input.body.trim();
+    if (body.length > 2000)
+      throw new ApiError(400, "Posts can be up to 2000 characters.");
+    // The endpoint takes text only; refusing is better than posting without the photos.
+    if (input.images.length > 0 || input.attachments.length > 0)
+      throw new ApiError(
+        400,
+        "The API only accepts text posts for now. Remove the photos and files.",
+      );
+    await adminSpacesService.postAsDang(spaceId, { body });
+    // The response has no documented shape, so this stands in until the feed refetches.
+    return {
       id: createId(),
       spaceId,
       author: ADMIN_AUTHOR,
-      body: input.body.trim(),
-      images: input.images,
-      attachments: input.attachments,
-      tag: `#${space.category.name}`,
+      body,
+      tag: "",
       createdAt: new Date().toISOString(),
       isPinned: false,
       likeCount: 0,
       replyCount: 0,
     };
-    postStore.set(spaceId, [post, ...(postStore.get(spaceId) ?? [])]);
-    space.postCount += 1;
-    return post;
   },
 
   async setPostPinned(
@@ -382,18 +410,20 @@ export const communityService = {
   },
 
   async getSidebar(spaceId: string): Promise<SpaceSidebar> {
-    if (!isMockMode)
-      return apiRequest<SpaceSidebar>(`/spaces/${spaceId}/summary`);
-    await delay(250);
-    findSpace(spaceId);
+    const a = await adminSpacesService.getSpace(spaceId);
+    const postsToday = a.activity?.postsToday ?? 0;
+    const postsYesterday = a.activity?.postsYesterday ?? 0;
+    const repliesToday = a.activity?.repliesToday ?? 0;
+    const repliesYesterday = a.activity?.repliesYesterday ?? 0;
     return {
-      pendingPosts: (pendingStore.get(spaceId) ?? []).length,
-      repliesToday: 34,
-      repliesChange: 18.2,
-      repliesSeries: [4, 6, 5, 7, 6, 8, 7, 10],
-      postsToday: 12,
-      postsChange: 18.2,
-      postsSeries: [3, 4, 4, 5, 4, 6, 6, 8],
+      pendingPosts: a.pendingPosts ?? 0,
+      repliesToday,
+      repliesChange: percentChange(repliesToday, repliesYesterday),
+      // The API sends today and yesterday only, so the sparkline has two points.
+      repliesSeries: [repliesYesterday, repliesToday],
+      postsToday,
+      postsChange: percentChange(postsToday, postsYesterday),
+      postsSeries: [postsYesterday, postsToday],
     };
   },
 

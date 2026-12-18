@@ -16,8 +16,14 @@ import { TableFooter } from "@/components/ui/table-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useRowSelection } from "../../../learning-hub/hooks/use-row-selection";
 import { useUrlFilters } from "../../../learning-hub/hooks/use-url-filters";
-import { formatDayMonthYear, formatMonthYear } from "@/lib/format";
+import {
+  formatDayMonthYear,
+  formatMonthYear,
+  formatRelativeLong,
+} from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { SpaceStatusBadge } from "../list/space-status-badge";
 import {
   useRemoveMember,
   useSetMemberRole,
@@ -127,6 +133,18 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
         },
 
     {
+      id: "active",
+      header: "Last Active",
+      cell: (m) =>
+        m.lastActiveAt ? formatRelativeLong(m.lastActiveAt) : "Never",
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (m) => <SpaceStatusBadge isActive={m.isActive} />,
+    },
+
+    {
       id: "actions",
       header: <span className="sr-only">Actions</span>,
       className: "w-12",
@@ -162,6 +180,8 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
     },
   ];
 
+  const counts = data?.counts;
+
   return (
     <>
       <Card className="space-y-5 p-4">
@@ -179,6 +199,17 @@ function MembersPanel({ spaceId }: { spaceId: string }) {
             wrapperClassName="w-full max-w-sm flex-1"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <FilterChips
+            ariaLabel="Filter by status"
+            value={filters.status}
+            onChange={(status) => update({ status })}
+            options={[
+              { value: "all", label: "All", count: counts?.all },
+              { value: "active", label: "Active", count: counts?.active },
+              { value: "inactive", label: "Inactive", count: counts?.inactive },
+            ]}
           />
 
           <Button
