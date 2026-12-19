@@ -57,7 +57,7 @@ function Stage({ room }: { room: LiveRoomDetail }) {
   const spaceHref = `/community/spaces/${room.spaceId}/live-sessions`;
   const toggle = (tab: PanelTab): void =>
     setPanel((p) =>
-      p.open && p.tab === tab ? { ...p, open: false } : { open: true, tab }
+      p.open && p.tab === tab ? { ...p, open: false } : { open: true, tab },
     );
 
   return (
@@ -107,7 +107,7 @@ function Stage({ room }: { room: LiveRoomDetail }) {
         cancelLabel="Cancel"
         onCancel={() => setConfirmEnd(false)}
         onConfirm={() =>
-          end.mutate(room.id, {
+          end.mutate(room, {
             onSuccess: () => {
               setConfirmEnd(false);
               setEnded(true);
