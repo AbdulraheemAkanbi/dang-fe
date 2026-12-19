@@ -17,19 +17,25 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatMoney, toYmd } from "@/lib/format";
 import { zonedTimeToIso } from "@/lib/timezone";
 import { useToastStore } from "@/stores/toast-store";
-import { useDrop, useSaveDrop } from "../hooks/use-lifestyle";
+import { errorMessage } from "@/services/core/api-error";
+import { useDrop, useDropCategories, useSaveDrop } from "../hooks/use-lifestyle";
 import { dropFormSchema, EARLY_ACCESS_HOURS, type DropFormValues } from "../schemas/drop-form.schema";
-import type { Drop, DropInput } from "../types";
-import { ProductThumb } from "./shared";
+import type { Drop, DropTier } from "../types";
+import { ProductThumb, TIER_LABEL } from "./shared";
 
 const TIME_ZONE = "Africa/Lagos";
-const HOURS_OPTIONS = EARLY_ACCESS_HOURS.map((h) => ({ value: String(h), label: `${h} hours` }));
+const hoursLabel = (h: number) => (h === 168 ? "1 week" : `${h} hours`);
+const TIER_OPTIONS = (Object.keys(TIER_LABEL) as DropTier[]).map((t) => ({ value: t, label: TIER_LABEL[t] }));
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
 const EMPTY: DropFormValues = {
   title: "",
   description: "",
+  category: "",
+  contents: "",
+  minTier: "BABY",
   price: "",
+  compareAtPrice: "",
   publishDate: "",
   publishTime: "",
   shopUrl: "",
@@ -46,11 +52,15 @@ function toValues(d: Drop): DropFormValues {
   return {
     title: d.title,
     description: d.description,
+    category: d.category,
+    contents: d.contents.join("\n"),
+    minTier: d.minTier,
     price: d.price === null ? "" : String(d.price),
+    compareAtPrice: d.compareAtPrice === null ? "" : String(d.compareAtPrice),
     publishDate: toYmd(d.publishedAt),
     publishTime: lagosTime(d.publishedAt),
     shopUrl: d.shopUrl,
-    earlyAccessHours: String(d.earlyAccessHours) as DropFormValues["earlyAccessHours"],
+    earlyAccessHours: String(d.earlyAccessHours),
   };
 }
 
@@ -78,7 +88,13 @@ export function DropForm({ dropId }: { dropId?: string }) {
 function DropFormBody({ drop }: { drop: Drop | undefined }) {
   const router = useRouter();
   const push = useToastStore((s) => s.push);
-  const save = useSaveDrop(drop?.id);
+  const save = useSaveDrop(drop);
+  const categories = useDropCategories();
+  // Once a drop has gone live its publish time can't change; drafts and upcoming drops can be moved.
+  const timeLocked = drop?.status === "active" || drop?.status === "expired";
+  const hoursOptions = [...new Set<number>([...EARLY_ACCESS_HOURS, ...(drop ? [drop.earlyAccessHours] : [])])]
+    .sort((a, b) => a - b)
+    .map((h) => ({ value: String(h), label: hoursLabel(h) }));
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | undefined>(drop?.imageUrl);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -97,7 +113,7 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
 
   const [title, price, hours] = useWatch({ control, name: ["title", "price", "earlyAccessHours"] });
 
-  const persist = (v: DropFormValues, status: DropInput["status"]) => {
+  const persist = (v: DropFormValues, publish: boolean) => {
     setServerError(null);
     const publishedAt =
       v.publishDate && v.publishTime
@@ -107,28 +123,32 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
       {
         title: v.title.trim(),
         description: v.description.trim(),
-        ...(imagePreview ? { imageUrl: imagePreview } : {}),
+        image,
         price: v.price === "" ? null : Number(v.price),
+        compareAtPrice: v.compareAtPrice === "" ? null : Number(v.compareAtPrice),
+        category: v.category,
+        contents: v.contents.split("\n").map((l) => l.trim()).filter(Boolean),
+        minTier: v.minTier,
         publishedAt,
         earlyAccessHours: Number(v.earlyAccessHours),
         shopUrl: v.shopUrl.trim(),
-        status,
+        publish,
       },
       {
         onSuccess: () => {
-          push({ tone: "success", title: status === "draft" ? "Draft saved" : drop ? "Drop updated" : "Drop published" });
+          push({ tone: "success", title: drop && drop.status !== "draft" ? "Drop updated" : publish ? "Drop published" : "Draft saved" });
           router.push("/commerce/lifestyle");
         },
-        onError: (e) => setServerError(e.message || "Something went wrong. Please try again."),
+        onError: (e) => setServerError(errorMessage(e)),
       }
     );
   };
 
-  const publish = handleSubmit((v) => persist(v, "active"));
+  const publish = handleSubmit((v) => persist(v, true));
 
-  /** Drafts only need a title; the rest can be completed later. */
+  /** The API needs a title, shop link and publish time even for a draft. */
   const saveDraft = async () => {
-    if (await trigger("title")) persist(getValues(), "draft");
+    if (await trigger()) persist(getValues(), false);
   };
 
   return (
@@ -153,8 +173,8 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
               value={image}
               onChange={(f) => {
                 setImage(f);
-                // The mock store keeps this blob URL for the session, so it is not revoked.
-                setImagePreview(f ? URL.createObjectURL(f) : undefined);
+                if (imagePreview?.startsWith("blob:")) URL.revokeObjectURL(imagePreview);
+                setImagePreview(f ? URL.createObjectURL(f) : drop?.imageUrl);
               }}
               accept={IMAGE_TYPES}
               title="Upload image"
@@ -168,15 +188,47 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
             {(c) => <Textarea rows={3} placeholder="Explain the product or offer" {...c} {...register("description")} />}
           </FormField>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <FormField label="Displayed price (where relevant)" error={errors.price?.message}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="Category" error={errors.category?.message} hint="The offer type, e.g. Early access, Freebie, Discount">
+              {(c) => <Input list="drop-categories" placeholder="Early access" {...c} {...register("category")} />}
+            </FormField>
+            <datalist id="drop-categories">
+              {(categories.data ?? []).map((cat) => (
+                <option key={cat.value} value={cat.value} />
+              ))}
+            </datalist>
+            <FormField label="Who gets early access">
+              {(c) => (
+                <Controller
+                  control={control}
+                  name="minTier"
+                  render={({ field }) => <Select {...c} options={TIER_OPTIONS} {...field} />}
+                />
+              )}
+            </FormField>
+          </div>
+
+          <FormField label="What's inside" error={errors.contents?.message} hint="One item per line (up to 20)">
+            {(c) => <Textarea rows={3} placeholder={"Glow serum 30ml\nBody butter 200g"} {...c} {...register("contents")} />}
+          </FormField>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="Price (where relevant)" error={errors.price?.message}>
               {(c) => <Input inputMode="decimal" placeholder="₦0.00" {...c} {...register("price")} />}
             </FormField>
-            <FormField label="Publish date" required error={errors.publishDate?.message}>
-              {(c) => <Input type="date" {...c} {...register("publishDate")} />}
+            <FormField label="Was price (struck through)" error={errors.compareAtPrice?.message}>
+              {(c) => <Input inputMode="decimal" placeholder="₦0.00" {...c} {...register("compareAtPrice")} />}
+            </FormField>
+            <FormField
+              label="Publish date"
+              required
+              error={errors.publishDate?.message}
+              hint={timeLocked ? "A drop that has gone live keeps its publish time" : undefined}
+            >
+              {(c) => <Input type="date" readOnly={timeLocked} {...c} {...register("publishDate")} />}
             </FormField>
             <FormField label="Publish time" required error={errors.publishTime?.message}>
-              {(c) => <Input type="time" {...c} {...register("publishTime")} />}
+              {(c) => <Input type="time" readOnly={timeLocked} {...c} {...register("publishTime")} />}
             </FormField>
           </div>
 
@@ -194,7 +246,7 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
               <Controller
                 control={control}
                 name="earlyAccessHours"
-                render={({ field }) => <Select {...c} options={HOURS_OPTIONS} {...field} />}
+                render={({ field }) => <Select {...c} options={hoursOptions} {...field} />}
               />
             )}
           </FormField>
@@ -216,7 +268,7 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
             {price && !errors.price && !Number.isNaN(Number(price)) ? formatMoney(Number(price), "NGN") : "₦0.00"}
           </p>
           <Badge tone="success" className="mt-3">
-            Early access · ends in {hours} hours
+            Early access · ends in {hoursLabel(Number(hours))}
           </Badge>
         </Card>
       </div>
@@ -225,11 +277,15 @@ function DropFormBody({ drop }: { drop: Drop | undefined }) {
         <LinkButton href="/commerce/lifestyle" variant="outline" className="min-w-[92px]">
           Cancel
         </LinkButton>
-        <Button variant="outline" className="ml-auto" onClick={saveDraft} disabled={save.isPending}>
-          Save Draft
-        </Button>
+        {drop && drop.status !== "draft" ? (
+          <span className="ml-auto" />
+        ) : (
+          <Button variant="outline" className="ml-auto" onClick={saveDraft} disabled={save.isPending}>
+            Save Draft
+          </Button>
+        )}
         <Button type="submit" loading={save.isPending}>
-          {drop ? "Save & Publish" : "Publish"}
+          {drop && drop.status !== "draft" ? "Save changes" : "Publish"}
         </Button>
       </div>
     </form>

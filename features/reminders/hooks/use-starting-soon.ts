@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { liveService } from "@/app/(dashboard)/community/live/api/live.service";
+import type { DangEvent } from "@/features/events/types";
 import { eventsService } from "@/services/events.service";
 
 const MIN = 60_000;
@@ -29,20 +29,30 @@ export interface SoonItem {
   people: number;
 }
 
-/** Events and live rooms that are live now or start within `withinMinutes`. Refreshes every minute. */
+/**
+ * Events that are live now or start within `withinMinutes`, from the events API (`/admin/events`).
+ * Fetched as soon as the signed-in shell mounts, then every minute and whenever the tab regains focus.
+ * Community live rooms aren't included: the API only lists them one space at a time.
+ */
 export function useStartingSoon(withinMinutes = 120) {
   return useQuery({
     queryKey: ["starting-soon", withinMinutes],
     refetchInterval: MIN,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     queryFn: async (): Promise<SoonItem[]> => {
       const now = Date.now();
       const to = new Date(now + withinMinutes * MIN).toISOString();
-      const [events, rooms] = await Promise.all([eventsService.range(new Date(now).toISOString(), to), liveService.roomsStartingBefore(to)]);
-      const fromEvents: SoonItem[] = events
-        .filter((e) => (e.status === "published" || e.status === "live") && e.startsAt < to)
-        .map((e) => ({
+      // `range` only returns events starting after `now`, so ones already live come from the live tab.
+      const [live, upcoming] = await Promise.all([eventsService.live(), eventsService.range(new Date(now).toISOString(), to)]);
+      const byId = new Map<string, DangEvent>();
+      for (const e of [...live, ...upcoming]) {
+        if ((e.status === "published" || e.status === "live") && e.startsAt < to) byId.set(e.id, e);
+      }
+      return [...byId.values()]
+        .map((e): SoonItem => ({
           id: `event-${e.id}`,
-          kind: "event",
+          kind: e.status === "live" ? "live" : "event",
           title: e.title,
           startsAt: e.startsAt,
           endsAt: e.endsAt,
@@ -51,19 +61,8 @@ export function useStartingSoon(withinMinutes = 120) {
           action: e.format === "in-person" ? "View event" : e.status === "live" ? "Join studio" : "Open studio",
           detailHref: "/events/all",
           people: e.registrations,
-        }));
-      const fromRooms: SoonItem[] = rooms.map((r) => ({
-        id: `live-${r.id}`,
-        kind: "live",
-        title: r.title,
-        startsAt: r.startsAt,
-        where: `${r.spaceName} · live room`,
-        href: `/live-room/${r.id}`,
-        action: r.status === "live" ? "Join room" : "Open room",
-        detailHref: `/community/spaces/${r.spaceId}/live-sessions`,
-        people: r.status === "live" ? r.listenerCount : r.interestedCount,
-      }));
-      return [...fromEvents, ...fromRooms].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+        }))
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     },
   });
 }

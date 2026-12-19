@@ -6,12 +6,13 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import type { DropStatus, ProductInterest, TesterStatus, WouldBuy } from "../types";
+import type { DropStatus, DropTier, TesterStatus, WouldBuy } from "../types";
 
 type Tone = NonNullable<BadgeProps["tone"]>;
 
 export const DROP_STATUS: Record<DropStatus, { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "success" },
+  upcoming: { label: "Upcoming", tone: "brand" },
   expired: { label: "Expired", tone: "danger" },
   draft: { label: "Draft", tone: "warning" },
 };
@@ -28,7 +29,13 @@ export const WOULD_BUY: Record<WouldBuy, { label: string; tone: Tone }> = {
   maybe: { label: "Maybe", tone: "warning" },
 };
 
-export const INTERESTS: ProductInterest[] = ["Skincare", "Hair", "Body", "Fragrance"];
+export const TIER_LABEL: Record<DropTier, string> = {
+  FREE: "Everyone",
+  BABY: "DANG Baby and up",
+  BOSS: "DANG Boss and up",
+  LEADER: "DANG Leader and up",
+  INNER_CIRCLE: "Inner Circle only",
+};
 
 export function StatusBadge({ label, tone }: { label: string; tone: Tone }) {
   return <Badge tone={tone}>{label}</Badge>;
@@ -69,7 +76,7 @@ export function PersonCell({ name, username, avatarUrl }: { name: string; userna
   );
 }
 
-export function InterestTags({ interests }: { interests: readonly ProductInterest[] }) {
+export function InterestTags({ interests }: { interests: readonly string[] }) {
   return (
     <span className="flex flex-wrap gap-2">
       {interests.map((i) => (
@@ -81,7 +88,8 @@ export function InterestTags({ interests }: { interests: readonly ProductInteres
   );
 }
 
-export function Stars({ rating, size = "sm" }: { rating: number; size?: "sm" | "lg" }) {
+export function Stars({ rating, size = "sm" }: { rating: number | null; size?: "sm" | "lg" }) {
+  if (rating === null) return <span className="text-sm text-ink-muted">No rating</span>;
   return (
     <span role="img" aria-label={`${rating} out of 5 stars`} className="inline-flex gap-0.5">
       {Array.from({ length: 5 }, (_, i) => (

@@ -11,6 +11,7 @@ export type UploadPurpose =
   | "COURSE_COVER"
   | "COURSE_VIDEO"
   | "COURSE_RESOURCE"
+  | "DROP_IMAGE"
   | "POST_MEDIA"
   | "BRANDING_IMAGE"
   | "SUPPORT_ATTACHMENT"
