@@ -25,10 +25,10 @@ export function LifestyleStats() {
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard label="Active & Upcoming drops" value={formatNumber(data.activeDrops.value)} icon={CalendarDays} tone="brand" trend={data.activeDrops.trend} />
-      <StatCard label="Pending Tester applications" value={formatNumber(data.pendingApplications.value)} icon={SquarePlus} tone="success" trend={data.pendingApplications.trend} />
-      <StatCard label="Active Testers" value={formatNumber(data.activeTesters.value)} icon={UsersRound} tone="pink" trend={data.activeTesters.trend} />
-      <StatCard label="Tester Feedbacks" value={formatPercent(data.feedbackRate.value)} icon={SquarePlus} tone="success" trend={data.feedbackRate.trend} />
+      <StatCard label="Active & Upcoming drops" value={formatNumber(data.activeDrops.value ?? 0)} icon={CalendarDays} tone="brand" trend={data.activeDrops.trend} />
+      <StatCard label="Pending Tester applications" value={formatNumber(data.pendingApplications.value ?? 0)} icon={SquarePlus} tone="success" trend={data.pendingApplications.trend} />
+      <StatCard label="Active Testers" value={formatNumber(data.activeTesters.value ?? 0)} icon={UsersRound} tone="pink" trend={data.activeTesters.trend} />
+      <StatCard label="Tester Feedbacks" value={data.feedbackRate.value === null ? "—" : formatPercent(data.feedbackRate.value)} icon={SquarePlus} tone="success" trend={data.feedbackRate.trend} trendText={`${data.feedbackRate.trend.changePercent >= 0 ? "+" : ""}${data.feedbackRate.trend.changePercent} pts`} />
     </div>
   );
 }

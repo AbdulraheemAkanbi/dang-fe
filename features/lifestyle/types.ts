@@ -1,6 +1,7 @@
-import type { Paginated, Trend } from "@/types/common";
+import type { Currency, Paginated, Trend } from "@/types/common";
 
-export type DropStatus = "active" | "expired" | "draft";
+export type DropStatus = "active" | "upcoming" | "expired" | "draft";
+export type DropTier = "FREE" | "BABY" | "BOSS" | "LEADER" | "INNER_CIRCLE";
 
 export interface Drop {
   id: string;
@@ -8,8 +9,14 @@ export interface Drop {
   description: string;
   /** Uploaded product shot; falls back to a tinted tile when absent. */
   imageUrl?: string;
-  /** Displayed price in naira, when relevant. */
+  /** Displayed price in major units (naira), when relevant. */
   price: number | null;
+  /** Struck-through "was" price in major units. */
+  compareAtPrice: number | null;
+  currency: Currency;
+  category: string;
+  contents: string[];
+  minTier: DropTier;
   publishedAt: string;
   earlyAccessHours: number;
   /** publishedAt + earlyAccessHours. */
@@ -21,16 +28,20 @@ export interface Drop {
 export interface DropInput {
   title: string;
   description: string;
-  imageUrl?: string;
+  /** A new image to upload as DROP_IMAGE; omitted keeps the current one. */
+  image?: File | null;
   price: number | null;
+  compareAtPrice: number | null;
+  category: string;
+  contents: string[];
+  minTier: DropTier;
   publishedAt: string;
   earlyAccessHours: number;
   shopUrl: string;
-  status: "active" | "draft";
+  /** Publish on save (drafts stay drafts otherwise). */
+  publish: boolean;
 }
 
-export type ProductInterest = "Skincare" | "Hair" | "Body" | "Fragrance";
-export type SkinType = "Oily" | "Dry" | "Sensitive" | "Combination" | "Normal";
 export type TesterStatus = "pending" | "selected" | "rejected";
 
 export interface Tester {
@@ -38,11 +49,15 @@ export interface Tester {
   name: string;
   username: string;
   avatarUrl?: string;
-  interests: ProductInterest[];
-  skinType: SkinType;
+  interests: string[];
+  skinType: string;
   appliedAt: string;
   status: TesterStatus;
   deliveryAddress: string;
+  motivation: string;
+  dropTitle: string;
+  /** Feedback this tester has sent, on the detail endpoint. */
+  feedback: Feedback[];
 }
 
 export type WouldBuy = "yes" | "no" | "maybe";
@@ -53,15 +68,17 @@ export interface Feedback {
   username: string;
   avatarUrl?: string;
   product: string;
-  productCategory: ProductInterest;
-  rating: number;
+  productCategory: string;
+  rating: number | null;
   wouldBuy: WouldBuy;
   comment: string;
   submittedAt: string;
+  featured: boolean;
 }
 
 export interface LifestyleStat {
-  value: number;
+  /** Null when there is nothing to measure yet (the feedback rate before any tester). */
+  value: number | null;
   trend: Trend;
 }
 
@@ -81,21 +98,28 @@ export interface ListFilters {
 
 export interface DropFilters extends ListFilters {
   status: DropStatus | "";
+  category: string;
 }
 
 export interface TesterFilters extends ListFilters {
-  interest: ProductInterest | "";
-  /** YYYY-MM-DD; matches the application day. */
-  date: string;
+  interest: string;
+  skinType: string;
   status: TesterStatus | "";
 }
 
 export interface FeedbackFilters extends ListFilters {
-  interest: ProductInterest | "";
-  date: string;
+  rating: string;
   wouldBuy: WouldBuy | "";
 }
 
+export interface Facet {
+  value: string;
+  count: number;
+}
+
 export type DropList = Paginated<Drop>;
-export type TesterList = Paginated<Tester>;
+export interface TesterList extends Paginated<Tester> {
+  interests: Facet[];
+  skinTypes: Facet[];
+}
 export type FeedbackList = Paginated<Feedback>;

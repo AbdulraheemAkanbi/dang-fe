@@ -6,29 +6,32 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { DataTableColumn } from "@/components/ui/data-table";
-import { DateFilter } from "@/components/ui/date-filter";
 import { Select } from "@/components/ui/select";
 import { formatShortDate } from "@/lib/format";
 import { useToastStore } from "@/stores/toast-store";
-import { useDecideTester, useTesters } from "../hooks/use-lifestyle";
-import type { ProductInterest, Tester, TesterFilters, TesterStatus } from "../types";
+import { errorMessage } from "@/services/core/api-error";
+import { useDecideTester, useTester, useTesters } from "../hooks/use-lifestyle";
+import type { Facet, Tester, TesterFilters, TesterStatus } from "../types";
 import { formatLongDay } from "./format";
 import { ListCard, useListFilters } from "./list-card";
-import { DetailDrawer, INTERESTS, InterestTags, PersonCell, StatusBadge, TESTER_STATUS } from "./shared";
+import { DetailDrawer, InterestTags, PersonCell, Stars, StatusBadge, TESTER_STATUS, WOULD_BUY } from "./shared";
 
-const INTEREST_OPTIONS = INTERESTS.map((i) => ({ value: i, label: i }));
+const facetOptions = (f: Facet[] | undefined) => (f ?? []).map((x) => ({ value: x.value, label: x.count ? `${x.value} (${x.count})` : x.value }));
 const STATUS_OPTIONS = (Object.keys(TESTER_STATUS) as TesterStatus[]).map((s) => ({ value: s, label: TESTER_STATUS[s].label }));
 
 export function TestersScreen() {
-  const list = useListFilters<TesterFilters>({ interest: "", date: "", status: "" });
+  const list = useListFilters<TesterFilters>({ interest: "", skinType: "", status: "" });
   const query = useTesters(list.filters);
+  const interestOptions = facetOptions(query.data?.interests);
+  const skinOptions = facetOptions(query.data?.skinTypes);
   // Keep the row snapshot so the drawer can show the result of accept/reject straight away.
   const [open, setOpen] = useState<Tester | null>(null);
 
   const columns: DataTableColumn<Tester>[] = [
     { id: "member", header: "Member", cell: (t) => <PersonCell name={t.name} username={t.username} avatarUrl={t.avatarUrl} /> },
     { id: "interests", header: "Product Interests", cell: (t) => <InterestTags interests={t.interests} /> },
-    { id: "skin", header: "Skin Type", cell: (t) => <span className="text-[15px] text-ink">{t.skinType}</span> },
+    { id: "drop", header: "Drop", cell: (t) => <span className="text-[15px] text-ink">{t.dropTitle || "—"}</span> },
+    { id: "skin", header: "Skin Type", cell: (t) => <span className="text-[15px] text-ink">{t.skinType || "—"}</span> },
     { id: "applied", header: "Applied", cell: (t) => <span className="text-[15px] text-ink">{formatShortDate(t.appliedAt)}</span> },
     { id: "status", header: "Status", cell: (t) => <StatusBadge {...TESTER_STATUS[t.status]} /> },
     {
@@ -60,11 +63,18 @@ export function TestersScreen() {
               variant="filter"
               aria-label="Filter by product interest"
               placeholder="Product interest"
-              options={INTEREST_OPTIONS}
+              options={interestOptions}
               value={list.filters.interest}
-              onChange={(e) => list.patch({ interest: e.target.value as ProductInterest | "" })}
+              onChange={(e) => list.patch({ interest: e.target.value })}
             />
-            <DateFilter label="Application Date" value={list.filters.date} onChange={(date) => list.patch({ date })} />
+            <Select
+              variant="filter"
+              aria-label="Filter by skin type"
+              placeholder="Skin type"
+              options={skinOptions}
+              value={list.filters.skinType}
+              onChange={(e) => list.patch({ skinType: e.target.value })}
+            />
             <Select
               variant="filter"
               aria-label="Filter by status"
@@ -97,7 +107,7 @@ const CONFIRM: Record<Decision, { title: string; description: string; label: str
   selected: {
     title: "Accept this tester application",
     description:
-      "This member will be selected for the product testing programme. You can proceed with assigning a product to them after selection.",
+      "This member will be selected for the product testing programme and told in the app.",
     label: "Accept application",
     tone: "primary",
     toast: "Application accepted",
@@ -112,7 +122,7 @@ const CONFIRM: Record<Decision, { title: string; description: string; label: str
 };
 
 function TesterDrawer({
-  tester,
+  tester: preview,
   onClose,
   onDecided,
 }: {
@@ -121,6 +131,8 @@ function TesterDrawer({
   onDecided: (t: Tester) => void;
 }) {
   const push = useToastStore((s) => s.push);
+  const { data } = useTester(preview?.id ?? null, preview ?? undefined);
+  const tester = preview ? (data ?? preview) : null;
   const decide = useDecideTester();
   const [confirm, setConfirm] = useState<Decision | null>(null);
   const pending = tester?.status === "pending";
@@ -153,7 +165,9 @@ function TesterDrawer({
               <Avatar name={tester.name} src={tester.avatarUrl} className="size-14" />
               <div className="min-w-0 flex-1">
                 <h3 className="text-lg font-medium text-ink">{tester.name}</h3>
-                <p className="text-sm text-ink-muted">Applied {formatLongDay(tester.appliedAt)}</p>
+                <p className="text-sm text-ink-muted">
+                  {tester.username && `@${tester.username} · `}Applied {formatLongDay(tester.appliedAt)}
+                </p>
               </div>
               <StatusBadge {...TESTER_STATUS[tester.status]} />
             </div>
@@ -164,13 +178,42 @@ function TesterDrawer({
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Skin type</p>
-                <p className="mt-1 text-[15px] text-ink">{tester.skinType}</p>
+                <p className="mt-1 text-[15px] text-ink">{tester.skinType || "—"}</p>
               </div>
+              {tester.dropTitle && (
+                <div>
+                  <p className="text-xs text-ink-muted">Applied to test</p>
+                  <p className="mt-1 text-[15px] text-ink">{tester.dropTitle}</p>
+                </div>
+              )}
+              {tester.motivation && (
+                <div>
+                  <p className="text-xs text-ink-muted">Why she wants to test it</p>
+                  <p className="mt-1 text-sm leading-6 text-ink">{tester.motivation}</p>
+                </div>
+              )}
             </div>
             <div className="mt-4 rounded-lg bg-surface-page p-4">
               <p className="text-xs text-ink-muted">Delivery address</p>
-              <p className="mt-1.5 text-[15px] text-ink">{tester.deliveryAddress}</p>
+              <p className="mt-1.5 text-[15px] text-ink">{tester.deliveryAddress || "—"}</p>
             </div>
+            {tester.feedback.length > 0 && (
+              <div className="mt-4 space-y-3">
+                <p className="text-xs text-ink-muted">Her feedback</p>
+                {tester.feedback.map((f) => (
+                  <div key={f.id} className="rounded-lg border border-line p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-medium text-ink">{f.product}</span>
+                      <StatusBadge {...WOULD_BUY[f.wouldBuy]} />
+                    </div>
+                    <div className="mt-1.5">
+                      <Stars rating={f.rating} />
+                    </div>
+                    <p className="mt-2 text-sm leading-6 text-ink">{f.comment}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </DetailDrawer>
@@ -193,7 +236,7 @@ function TesterDrawer({
                   setConfirm(null);
                   onDecided(updated);
                 },
-                onError: () => push({ tone: "error", title: "Couldn't update the application" }),
+                onError: (e) => push({ tone: "error", title: "Couldn't update the application", description: errorMessage(e) }),
               }
             )
           }
