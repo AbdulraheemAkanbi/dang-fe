@@ -9,6 +9,8 @@ import {
   type PublishAdminLiveRoomInput,
   type UpdateAdminLiveRoomInput,
 } from "./contracts/admin-live-rooms.contract";
+import { ApiError } from "./core/api-error";
+import { joinTicketSchema } from "./contracts/inner-circle.contract";
 import { http } from "./core/http-client";
 
 const enc = encodeURIComponent;
@@ -80,5 +82,20 @@ export const adminLiveRoomsService = {
     input: CancelAdminLiveRoomInput,
   ): Promise<void> {
     return http.post(`${base(spaceId)}/${enc(id)}/cancel`, { body: input });
+  },
+
+  /**
+   * [Moderator] Join live as a room owner (host controls: mute, remove, lower hands). Returns the Daily
+   * room URL with the owner's token, the same way the events studio does.
+   */
+  async join(spaceId: string, id: string): Promise<{ url: string }> {
+    const t = await http.post(`${base(spaceId)}/${enc(id)}/join`, {
+      schema: joinTicketSchema,
+    });
+    if (!t.url)
+      throw new ApiError(404, "This live room has no video room yet.");
+    const url = new URL(t.url);
+    if (t.token) url.searchParams.set("t", t.token);
+    return { url: url.toString() };
   },
 };
