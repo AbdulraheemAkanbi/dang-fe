@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
@@ -92,19 +92,19 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
     control,
     handleSubmit,
     setValue,
-    watch,
+
     formState: { errors },
   } = useForm<LiveRoomFormValues>({
     resolver: zodResolver(liveRoomSchema),
     defaultValues: DEFAULTS,
   });
-  const mode = watch("mode");
+  const mode = useWatch({ control, name: "mode" });
 
   const commitSpeakers = (people: Person[]): void => {
     setSpeakers(people);
     setValue(
       "speakerIds",
-      people.map((p) => p.id)
+      people.map((p) => p.id),
     );
     setPicking(false);
   };
@@ -124,14 +124,15 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
       {
         onSuccess: (room) => {
           onClose();
-          if (room.status === "live") router.push(`/live-room/${room.id}`);
+          if (room.status === "live")
+            router.push(`/live-room/${room.id}?space=${space.id}`);
           else router.push(`/community/spaces/${space.id}/live-sessions`);
         },
         onError: (e) =>
           setServerError(
-            e.message || "Something went wrong. Please try again."
+            e.message || "Something went wrong. Please try again.",
           ),
-      }
+      },
     );
   });
 
@@ -180,31 +181,48 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
                 {OPTIONS.map((o) => {
                   const checked = mode === o.value;
                   return (
-                    <div key={o.value} className="rounded-xl border border-line bg-white">
+                    <div
+                      key={o.value}
+                      className="rounded-xl border border-line bg-white"
+                    >
                       <label className="flex cursor-pointer items-center gap-3 p-3">
                         <span className="flex size-10 items-center justify-center rounded-full bg-brand-50 text-brand-600">
                           {o.icon}
                         </span>
                         <span className="flex-1">
-                          <span className="block text-sm font-medium text-ink">{o.title}</span>
-                          <span className="block text-xs text-ink-muted">{o.hint}</span>
+                          <span className="block text-sm font-medium text-ink">
+                            {o.title}
+                          </span>
+                          <span className="block text-xs text-ink-muted">
+                            {o.hint}
+                          </span>
                         </span>
-                        <input type="radio" value={o.value} className="peer sr-only" {...register("mode")} />
+                        <input
+                          type="radio"
+                          value={o.value}
+                          className="peer sr-only"
+                          {...register("mode")}
+                        />
                         <span
                           aria-hidden
                           className={cn(
                             "flex size-5 items-center justify-center rounded-full border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand-200",
-                            checked ? "border-brand-600" : "border-ink"
+                            checked ? "border-brand-600" : "border-ink",
                           )}
                         >
-                          {checked && <span className="size-2.5 rounded-full bg-brand-600" />}
+                          {checked && (
+                            <span className="size-2.5 rounded-full bg-brand-600" />
+                          )}
                         </span>
                       </label>
 
                       {o.value === "later" && checked && (
                         <div className="grid grid-cols-2 gap-3 border-t border-line p-3">
                           <div>
-                            <label htmlFor="room-date" className="mb-1.5 block text-xs text-ink">
+                            <label
+                              htmlFor="room-date"
+                              className="mb-1.5 block text-xs text-ink"
+                            >
                               Date
                             </label>
                             <input
@@ -212,24 +230,37 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
                               type="date"
                               min={todayYmd()}
                               aria-invalid={Boolean(errors.date)}
-                              className={cn(softField, errors.date && "border-danger")}
+                              className={cn(
+                                softField,
+                                errors.date && "border-danger",
+                              )}
                               {...register("date")}
                             />
                             {errors.date && (
-                              <p role="alert" className="mt-1 text-xs text-danger">
+                              <p
+                                role="alert"
+                                className="mt-1 text-xs text-danger"
+                              >
                                 {errors.date.message}
                               </p>
                             )}
                           </div>
                           <div>
-                            <label htmlFor="room-time" className="mb-1.5 block text-xs text-ink">
+                            <label
+                              htmlFor="room-time"
+                              className="mb-1.5 block text-xs text-ink"
+                            >
                               Time
                             </label>
                             <div className="relative">
                               <select
                                 id="room-time"
                                 aria-invalid={Boolean(errors.time)}
-                                className={cn(softField, "appearance-none pr-9", errors.time && "border-danger")}
+                                className={cn(
+                                  softField,
+                                  "appearance-none pr-9",
+                                  errors.time && "border-danger",
+                                )}
                                 {...register("time")}
                               >
                                 {TIME_SLOTS.map((t) => (
@@ -244,7 +275,10 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
                               />
                             </div>
                             {errors.time && (
-                              <p role="alert" className="mt-1 text-xs text-danger">
+                              <p
+                                role="alert"
+                                className="mt-1 text-xs text-danger"
+                              >
                                 {errors.time.message}
                               </p>
                             )}
@@ -262,9 +296,7 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
               name="speakerIds"
               render={() => (
                 <section aria-label="Who can speak?">
-                  <h3 className="mb-2 text-sm text-ink">
-                    Who can speak?
-                  </h3>
+                  <h3 className="mb-2 text-sm text-ink">Who can speak?</h3>
                   {speakers.length === 0 ? (
                     <button
                       type="button"
@@ -328,7 +360,7 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
                               aria-label={`Remove ${p.name}`}
                               onClick={() =>
                                 commitSpeakers(
-                                  speakers.filter((s) => s.id !== p.id)
+                                  speakers.filter((s) => s.id !== p.id),
                                 )
                               }
                               className="rounded p-1 text-ink-muted hover:bg-surface-page hover:text-ink"

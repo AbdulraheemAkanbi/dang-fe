@@ -5,9 +5,12 @@ export const metadata: Metadata = { title: "Live room · DANG Admin" };
 
 export default async function LiveRoomPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ roomId: string }>;
+  searchParams: Promise<{ space?: string }>;
 }) {
   const { roomId } = await params;
-  return <LiveRoomScreen roomId={roomId} />;
+  const { space } = await searchParams;
+  return <LiveRoomScreen roomId={roomId} spaceId={space} />;
 }
