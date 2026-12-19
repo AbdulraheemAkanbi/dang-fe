@@ -5,6 +5,9 @@ import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
 import { createId } from "@/lib/id";
 import { adminSpacesService } from "@/services/admin-spaces.service";
 import { isLocalFile, uploadsService } from "@/services/uploads.service";
+import { feedService } from "@/services/feed.service";
+import { spacePostsService } from "@/services/space-posts.service";
+import { toPendingPost, toSpacePost } from "./post-mapper";
 import {
   ADMIN_AUTHOR,
   memberStore,
@@ -170,7 +173,8 @@ export const communityService = {
   },
 
   async getSpace(id: string): Promise<Space> {
-    return toSpace(await spacesService.getSpace(id));
+    const s = await adminSpacesService.getSpace(id);
+    return toAdminSpace(s, s.createdBy?.profile?.displayName ?? "");
   },
 
   async createSpace(input: SpaceInput): Promise<Space> {
@@ -307,13 +311,15 @@ export const communityService = {
   },
 
   async listPosts(spaceId: string): Promise<SpacePost[]> {
-    if (!isMockMode) return apiRequest<SpacePost[]>(`/spaces/${spaceId}/posts`);
-    await delay(300);
-    return [...(postStore.get(spaceId) ?? [])].sort(
-      (a, b) =>
-        Number(b.isPinned) - Number(a.isPinned) ||
-        b.createdAt.localeCompare(a.createdAt),
-    );
+    // The first page (20 posts). A pinned post goes first.
+    const page = await spacePostsService.list(spaceId);
+    return page.items
+      .map((p) => toSpacePost(p, spaceId))
+      .sort(
+        (a, b) =>
+          Number(b.isPinned) - Number(a.isPinned) ||
+          b.createdAt.localeCompare(a.createdAt),
+      );
   },
 
   async createPost(spaceId: string, input: NewPostInput): Promise<SpacePost> {
@@ -346,15 +352,8 @@ export const communityService = {
     postId: string,
     isPinned: boolean,
   ): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}`, {
-        method: "PATCH",
-        body: { is_pinned: isPinned },
-      });
-    await delay(250);
-    const post = (postStore.get(spaceId) ?? []).find((p) => p.id === postId);
-    if (!post) throw new ApiError(404, "Post not found");
-    post.isPinned = isPinned;
+    // One pinned post per space; pinning another replaces it.
+    await feedService.pin(postId, isPinned);
   },
 
   /** People who can be @mentioned in a space (its members), plus tags already used there. */
@@ -385,15 +384,10 @@ export const communityService = {
 
   /** Like or unlike a feed post as the signed-in admin. */
   async togglePostLike(spaceId: string, postId: string): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/like`, {
-        method: "POST",
-      });
-    await delay(200);
-    const post = (postStore.get(spaceId) ?? []).find((p) => p.id === postId);
-    if (!post) throw new ApiError(404, "Post not found");
-    post.likedByMe = !post.likedByMe;
-    post.likeCount = Math.max(0, post.likeCount + (post.likedByMe ? 1 : -1));
+    // The toggle sends the opposite of the post's current state, so look it up from the feed.
+    const page = await spacePostsService.list(spaceId);
+    const liked = page.items.find((p) => p.id === postId)?.likedByMe ?? false;
+    await feedService.like(postId, !liked);
   },
 
   /** Like a post still waiting for approval; members only see it once approved. */
@@ -431,20 +425,16 @@ export const communityService = {
     spaceId: string,
     search: string,
   ): Promise<PendingPost[]> {
-    if (!isMockMode)
-      return apiRequest<PendingPost[]>(
-        `/spaces/${spaceId}/posts/pending?search=${encodeURIComponent(search)}`,
-      );
-    await delay(300);
-    findSpace(spaceId);
+    const page = await spacePostsService.pending(spaceId);
     const q = search.trim().toLowerCase();
-    return (pendingStore.get(spaceId) ?? []).filter(
-      (p) =>
-        !q ||
-        p.author.name.toLowerCase().includes(q) ||
-        p.body.toLowerCase().includes(q) ||
-        p.thread.some((r) => r.body.toLowerCase().includes(q)),
-    );
+    return page.items
+      .map((p) => toPendingPost(p, spaceId))
+      .filter(
+        (p) =>
+          !q ||
+          p.author.name.toLowerCase().includes(q) ||
+          p.body.toLowerCase().includes(q),
+      );
   },
 
   async moderatePost(
@@ -454,36 +444,10 @@ export const communityService = {
     /** Optional note shown to the author when a post is rejected. */
     reason?: string,
   ): Promise<void> {
-    if (!isMockMode)
-      return apiRequest<void>(`/spaces/${spaceId}/posts/${postId}/moderation`, {
-        method: "POST",
-        body: { decision, reason },
+    if (decision === "approve") await spacePostsService.approve(postId);
+    else
+      await spacePostsService.reject(postId, {
+        reason: reason?.trim() || "Not approved by a moderator.",
       });
-    await delay(400);
-    const space = findSpace(spaceId);
-    const queue = pendingStore.get(spaceId) ?? [];
-    const post = queue.find((p) => p.id === postId);
-    if (!post) throw new ApiError(404, "Post not found");
-    pendingStore.set(
-      spaceId,
-      queue.filter((p) => p.id !== postId),
-    );
-    if (decision === "approve") {
-      const approved: SpacePost = {
-        id: post.id,
-        spaceId,
-        author: post.author,
-        body: [post.body, ...post.thread.map((r) => r.body)].join("\n\n"),
-        tag: post.tag,
-        imageUrl: post.imageUrl,
-        createdAt: new Date().toISOString(),
-        isPinned: false,
-        likeCount: post.likedByMe ? 1 : 0,
-        likedByMe: post.likedByMe,
-        replyCount: 0,
-      };
-      postStore.set(spaceId, [approved, ...(postStore.get(spaceId) ?? [])]);
-      space.postCount += 1;
-    }
   },
 };

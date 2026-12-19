@@ -49,7 +49,7 @@ export function LiveSessionsTab({ spaceId }: { spaceId: string }) {
               "rounded-md px-5 py-1.5 text-sm transition",
               tab === id
                 ? "bg-brand-600 font-medium text-white"
-                : "text-ink-muted hover:text-ink"
+                : "text-ink-muted hover:text-ink",
             )}
           >
             {label}
@@ -111,7 +111,7 @@ export function LiveSessionsTab({ spaceId }: { spaceId: string }) {
         cancelLabel="Keep"
         onCancel={() => setToEnd(null)}
         onConfirm={() =>
-          toEnd && end.mutate(toEnd.id, { onSettled: () => setToEnd(null) })
+          toEnd && end.mutate(toEnd, { onSettled: () => setToEnd(null) })
         }
       />
     </section>

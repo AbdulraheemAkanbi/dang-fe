@@ -1,12 +1,14 @@
 import { apiRequest, isMockMode } from "@/lib/api-client";
+import { adminLiveRoomsService } from "@/services/admin-live-rooms.service";
+import { adminSpacesService } from "@/services/admin-spaces.service";
+import type {
+  ApiAdminLiveRoom,
+  ApiAdminLiveRoomDetail,
+} from "@/services/contracts/admin-live-rooms.contract";
 import {
-  createRoomMock,
-  endRoomMock,
   getRoomMock,
-  listRoomsMock,
   roomsStartingBeforeMock,
   toggleRoomLikeMock,
-  SPEAKER_CANDIDATES,
 } from "../data/mock";
 import type {
   LiveRoom,
@@ -19,30 +21,69 @@ import type {
 const delay = (ms = 250): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
 
-/**
- * Real-mode endpoints are assumed. The spec only defines `POST /events`
- * ({title, description, scheduled_at, duration_mins, tier_required, max_participants})
- * plus `POST /events/:id/join-token` (Daily.co). `space_id` / `speaker_ids` / `status`
- * filters below are extra fields to agree with the backend team.
- */
+const EPOCH = new Date(0).toISOString();
+
+const toPerson = (p: {
+  userId: string;
+  displayName?: string | null;
+  handle?: string | null;
+  avatarUrl?: string | null;
+}): Person => ({
+  id: p.userId,
+  name: p.displayName ?? "Unnamed member",
+  username: p.handle ?? "",
+  avatarUrl: p.avatarUrl ?? undefined,
+});
+
+/** A live room from the admin endpoints as the UI's LiveRoom. The API has no like or reply counts, so those are 0. */
+function toLiveRoom(
+  r: ApiAdminLiveRoom | ApiAdminLiveRoomDetail,
+  spaceId: string,
+): LiveRoom {
+  const detail = r as ApiAdminLiveRoomDetail;
+  return {
+    id: r.id,
+    spaceId: detail.spaceId ?? spaceId,
+    spaceName: detail.spaceName ?? "",
+    spaceCategory: "",
+    title: r.title,
+    hostName: r.host?.displayName ?? "Host",
+    hostAvatarUrl: r.host?.avatarUrl ?? undefined,
+    status: r.isLive ? "live" : r.state === "ended" ? "ended" : "upcoming",
+    startsAt: r.startsAt ?? EPOCH,
+    createdAt: detail.createdAt ?? r.publishedAt ?? r.startsAt ?? EPOCH,
+    listenerCount: r.listening ?? 0,
+    interestedCount: r.interestedCount ?? 0,
+    replyCount: 0,
+    likeCount: 0,
+    speakers: (r.speakers ?? []).map(toPerson),
+  };
+}
+
+const DEFAULT_LENGTH_MS = 60 * 60_000;
+
 export const liveService = {
   async listRooms(spaceId: string, tab: LiveTab): Promise<LiveRoom[]> {
-    if (isMockMode) {
-      await delay();
-      return listRoomsMock(spaceId, tab);
-    }
-    return apiRequest<LiveRoom[]>(`/events?space_id=${spaceId}&status=${tab}`);
+    // The screen's two tabs are Live and Upcoming; drafts, past and cancelled rooms are not shown.
+    const page = await adminLiveRoomsService.list(spaceId, {
+      tab,
+      pageSize: 50,
+    });
+    return page.items.map((r) => toLiveRoom(r, spaceId));
   },
 
-  /** Live and upcoming rooms in every space that start before `before` (ISO). */
+  /** Live and upcoming rooms in every space that start before `before` (ISO). Still mock: the API has no cross-space list. */
   async roomsStartingBefore(before: string): Promise<LiveRoom[]> {
     if (isMockMode) {
       await delay(150);
       return roomsStartingBeforeMock(before);
     }
-    return apiRequest<LiveRoom[]>(`/events?status=upcoming,live&starts_before=${encodeURIComponent(before)}`);
+    return apiRequest<LiveRoom[]>(
+      `/events?status=upcoming,live&starts_before=${encodeURIComponent(before)}`,
+    );
   },
 
+  /** No like endpoint exists for live rooms. */
   async toggleRoomLike(roomId: string): Promise<void> {
     if (isMockMode) {
       await delay(150);
@@ -51,6 +92,7 @@ export const liveService = {
     return apiRequest<void>(`/events/${roomId}/like`, { method: "POST" });
   },
 
+  /** The room screen is still mock (participants and chat need the streaming SDK). */
   async getRoom(roomId: string): Promise<LiveRoomDetail> {
     if (isMockMode) {
       await delay(150);
@@ -58,41 +100,48 @@ export const liveService = {
       if (!room) throw new Error("Live room not found");
       return room;
     }
-    // Room metadata from the API; participants + chat come from Daily.co / Stream.io at runtime.
     return apiRequest<LiveRoomDetail>(`/events/${roomId}`);
   },
 
   async createRoom(input: LiveRoomInput): Promise<LiveRoom> {
-    if (isMockMode) {
-      await delay(400);
-      return createRoomMock(input);
+    // "Start now" has no flag in the API: the room starts one minute from now (it has to be in the future).
+    const start = input.scheduledAt
+      ? new Date(input.scheduledAt)
+      : new Date(Date.now() + 60_000);
+    const created = await adminLiveRoomsService.create(input.spaceId, {
+      title: input.title,
+      startsAt: start.toISOString(),
+      endsAt: new Date(start.getTime() + DEFAULT_LENGTH_MS).toISOString(),
+      timezone: "Africa/Lagos",
+      speakerIds: input.speakerIds.length > 0 ? input.speakerIds : undefined,
+      recordSession: false,
+      // The drawer's buttons say "Go Live Now" and "Schedule Live", so the room is published, not saved as a draft.
+      publish: true,
+      notifyMembers: false,
+    });
+    return toLiveRoom(created, input.spaceId);
+  },
+
+  /** Ends a live room, or cancels an upcoming one (the dialog's "Cancel session"). */
+  async endRoom(roomId: string, spaceId: string, live: boolean): Promise<void> {
+    if (live) {
+      await adminLiveRoomsService.end(spaceId, roomId);
+      return;
     }
-    return apiRequest<LiveRoom>("/events", {
-      method: "POST",
-      body: {
-        title: input.title,
-        scheduled_at: input.scheduledAt ?? new Date().toISOString(),
-        space_id: input.spaceId,
-        speaker_ids: input.speakerIds,
-        start_now: input.scheduledAt === null,
-      },
+    await adminLiveRoomsService.cancel(spaceId, roomId, {
+      reason: "Cancelled by an admin",
+      notifyMembers: true,
     });
   },
 
-  async endRoom(roomId: string): Promise<void> {
-    if (isMockMode) {
-      await delay(250);
-      endRoomMock(roomId);
-      return;
-    }
-    await apiRequest<void>(`/events/${roomId}/end`, { method: "POST" });
-  },
-
+  /** People who can be picked as speakers: the DANG members list. */
   async listSpeakerCandidates(spaceId: string): Promise<Person[]> {
-    if (isMockMode) {
-      await delay(150);
-      return SPEAKER_CANDIDATES;
-    }
-    return apiRequest<Person[]>(`/spaces/${spaceId}/members`);
+    const page = await adminSpacesService.getMembers(spaceId, {
+      role: "all",
+      pageSize: 50,
+    });
+    return page.items
+      .map(toPerson)
+      .map((p, i) => ({ ...p, id: page.items[i]!.userId }));
   },
 };
