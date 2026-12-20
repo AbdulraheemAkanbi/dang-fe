@@ -8,7 +8,7 @@ export const liveKeys = {
   all: ["community", "live"] as const,
   rooms: (spaceId: string, tab: LiveTab) =>
     [...liveKeys.all, "rooms", spaceId, tab] as const,
-  room: (roomId: string) => [...liveKeys.all, "room", roomId] as const,
+  room: (roomId: string, spaceId?: string) => [...liveKeys.all, "room", roomId, spaceId ?? ""] as const,
   candidates: (spaceId: string) =>
     [...liveKeys.all, "speakers", spaceId] as const,
 };
@@ -24,6 +24,8 @@ export const useLiveRoom = (roomId: string, spaceId?: string) =>
     queryKey: [...liveKeys.room(roomId), spaceId ?? ""],
     queryFn: () => liveService.getRoom(roomId, spaceId),
     staleTime: Infinity,
+    // While the room hasn't started, check every few seconds so the page joins as soon as it's live.
+    refetchInterval: (q) => (spaceId && q.state.data?.status === "upcoming" ? 5_000 : false),
     refetchOnWindowFocus: false,
   });
 

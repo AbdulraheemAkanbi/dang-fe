@@ -57,16 +57,13 @@ export function LiveSessionCard({ room, onJoin, onEnd }: LiveSessionCardProps) {
                 label="Session actions"
                 triggerClassName="rounded p-1 hover:bg-surface-page"
                 items={[
-                  ...(isLive
-                    ? [
-                        {
-                          id: "join",
-                          label: "Join live",
-                          icon: DoorOpen,
-                          onSelect: () => onJoin(room),
-                        },
-                      ]
-                    : []),
+                  {
+                    id: "join",
+                    // An upcoming room opens on a waiting screen and joins when it goes live.
+                    label: isLive ? "Join live" : "Open room",
+                    icon: DoorOpen,
+                    onSelect: () => onJoin(room),
+                  },
                   {
                     id: "end",
                     label: isLive ? "End session" : "Cancel session",
