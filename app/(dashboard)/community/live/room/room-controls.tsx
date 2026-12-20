@@ -7,22 +7,33 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  MonitorUp,
+  MonitorX,
   MoreVertical,
   Smile,
+  Video,
+  VideoOff,
   Sparkles,
   Users,
   Link2,
   DoorOpen,
   Square,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { RoomMenu } from "../components/room-menu";
+import { REACTIONS } from "../hooks/use-room-session";
 
 const btn =
   "inline-flex h-12 items-center justify-center rounded-lg border border-white/15 bg-[#0B0D12] px-3.5 text-white transition hover:bg-white/10 aria-pressed:bg-white/15";
 
 interface RoomControlsProps {
   muted: boolean;
+  cameraOn: boolean;
+  sharing: boolean;
+  onToggleCamera: () => void;
+  onToggleShare: () => void;
+  onReact: (emoji: string) => void;
   handRaised: boolean;
   chatOpen: boolean;
   participantsOpen: boolean;
@@ -75,6 +86,24 @@ export function RoomControls(p: RoomControlsProps) {
         </div>
         <button
           type="button"
+          aria-pressed={p.cameraOn}
+          aria-label={p.cameraOn ? "Turn camera off" : "Turn camera on"}
+          onClick={p.onToggleCamera}
+          className={btn}
+        >
+          {p.cameraOn ? <Video className="size-5 text-[#3DDC84]" /> : <VideoOff className="size-5" />}
+        </button>
+        <button
+          type="button"
+          aria-pressed={p.sharing}
+          aria-label={p.sharing ? "Stop sharing your screen" : "Share your screen"}
+          onClick={p.onToggleShare}
+          className={btn}
+        >
+          {p.sharing ? <MonitorX className="size-5 text-[#F0605D]" /> : <MonitorUp className="size-5" />}
+        </button>
+        <button
+          type="button"
           aria-label="Background effects"
           disabled
           title="Coming soon"
@@ -94,9 +123,7 @@ export function RoomControls(p: RoomControlsProps) {
         >
           <Hand className="size-5" />
         </button>
-        <button type="button" aria-label="Send reaction" className={btn}>
-          <Smile className="size-5" />
-        </button>
+        <ReactionPicker onReact={p.onReact} />
         <div className="flex overflow-hidden rounded-lg bg-[#D92D27]">
           <button
             type="button"
@@ -173,5 +200,58 @@ export function RoomControls(p: RoomControlsProps) {
         </RoomMenu>
       </div>
     </footer>
+  );
+}
+
+/** Smile button with a row of emoji above it; picking one sends it to the room. */
+function ReactionPicker({ onReact }: { onReact: (emoji: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label="Send reaction"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onClick={() => setOpen((o) => !o)}
+        className={btn}
+      >
+        <Smile className="size-5" />
+      </button>
+      {open && (
+        <div
+          role="group"
+          aria-label="Reactions"
+          className="absolute bottom-full left-1/2 mb-2 flex -translate-x-1/2 gap-1 rounded-full border border-white/15 bg-[#0B0D12] p-1.5 shadow-lg"
+        >
+          {REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-label={`React with ${emoji}`}
+              onClick={() => onReact(emoji)}
+              className="flex size-10 items-center justify-center rounded-full text-xl transition hover:scale-110 hover:bg-white/10"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

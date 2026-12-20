@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useNow } from "@/features/reminders/hooks/use-starting-soon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useEndLiveRoom, useLiveRoom } from "../hooks/use-live";
-import { useRoomSession } from "../hooks/use-room-session";
+import { useRoomSession, type RoomReaction } from "../hooks/use-room-session";
 import type { LiveRoomDetail } from "../type";
 import { ParticipantGrid } from "./participant-grid";
 import { RoomControls } from "./room-controls";
@@ -94,9 +94,18 @@ function Stage({ room, spaceId, onRetry }: { room: LiveRoomDetail; spaceId: stri
       <RoomHeader room={room} />
 
       <RoomAudio tracks={session.audioTracks} />
+      {session.notice && (
+        <div role="alert" className="mx-4 mt-3 flex items-center gap-3 rounded-lg bg-[#F0605D]/15 px-4 py-2.5 text-sm text-[#FFC7C5]">
+          <span className="flex-1">{session.notice}</span>
+          <button type="button" onClick={session.clearNotice} className="text-xs font-medium underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1">
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="relative flex min-w-0 flex-1 flex-col">
+          <FloatingReactions reactions={session.reactions} />
           {session.state === "joining" ? (
             <div className="flex flex-1 flex-col items-center justify-center" role="status" aria-live="polite">
               <span className="size-8 animate-spin rounded-full border-2 border-white/20 border-t-white" />
@@ -130,6 +139,11 @@ function Stage({ room, spaceId, onRetry }: { room: LiveRoomDetail; spaceId: stri
 
       <RoomControls
         muted={session.self?.muted ?? true}
+        cameraOn={session.cameraOn}
+        sharing={session.sharing}
+        onToggleCamera={session.toggleCamera}
+        onToggleShare={session.toggleScreenShare}
+        onReact={session.sendReaction}
         handRaised={session.self?.handRaised ?? false}
         chatOpen={panel.open && panel.tab === "chat"}
         participantsOpen={panel.open && panel.tab === "participants"}
@@ -237,6 +251,27 @@ function WaitingRoom({ room, now }: { room: LiveRoomDetail; now: number }) {
         </p>
         <p className="mt-1 text-xs text-white/50">You’ll join automatically when it starts. Keep this page open.</p>
       </div>
+    </div>
+  );
+}
+
+/** Reactions rise from the bottom left of the room and fade (the `float` animation in globals.css). */
+function FloatingReactions({ reactions }: { reactions: RoomReaction[] }) {
+  return (
+    <div aria-live="polite" className="pointer-events-none absolute bottom-6 left-6 z-10 h-64 w-48">
+      {reactions.map((r, i) => (
+        <span
+          key={r.id}
+          className="absolute bottom-0 flex animate-[float_4s_ease-out_forwards] items-center gap-1.5 rounded-full bg-black/50 py-1 pl-1.5 pr-3 text-white"
+          style={{ left: `${(i * 37) % 120}px` }}
+        >
+          <span className="text-2xl leading-none" aria-hidden>
+            {r.emoji}
+          </span>
+          <span className="max-w-24 truncate text-xs">{r.authorName}</span>
+          <span className="sr-only">reacted with {r.emoji}</span>
+        </span>
+      ))}
     </div>
   );
 }

@@ -41,6 +41,10 @@ export interface RoomParticipant {
   speaking: boolean;
   handRaised: boolean;
   isSelf: boolean;
+  /** Camera, when it's on (Daily call). */
+  videoTrack?: MediaStreamTrack;
+  /** Shared screen, when sharing (Daily call). */
+  screenTrack?: MediaStreamTrack;
 }
 
 export interface RoomChatMessage {
