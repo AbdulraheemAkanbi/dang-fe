@@ -21,7 +21,7 @@ export const useLiveRooms = (spaceId: string, tab: LiveTab) =>
 
 export const useLiveRoom = (roomId: string, spaceId?: string) =>
   useQuery({
-    queryKey: liveKeys.room(roomId, spaceId),
+    queryKey: [...liveKeys.room(roomId), spaceId ?? ""],
     queryFn: () => liveService.getRoom(roomId, spaceId),
     staleTime: Infinity,
     // While the room hasn't started, check every few seconds so the page joins as soon as it's live.
@@ -57,6 +57,26 @@ export function useEndLiveRoom() {
   return useMutation<void, Error, LiveRoom>({
     mutationFn: (room) =>
       liveService.endRoom(room.id, room.spaceId, room.status === "live"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: liveKeys.all }),
+  });
+}
+
+export function useJoinLiveRoom() {
+  return useMutation<
+    { url: string },
+    Error,
+    { spaceId: string; roomId: string }
+  >({
+    mutationFn: ({ spaceId, roomId }) => liveService.joinRoom(spaceId, roomId),
+  });
+}
+
+/** Ends a room for everyone (never cancels, unlike `useEndLiveRoom`, which cancels rooms that haven't started). */
+export function useStopLiveRoom() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, { spaceId: string; roomId: string }>({
+    mutationFn: ({ spaceId, roomId }) =>
+      liveService.endRoom(roomId, spaceId, true),
     onSuccess: () => qc.invalidateQueries({ queryKey: liveKeys.all }),
   });
 }

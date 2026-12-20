@@ -79,7 +79,7 @@ export function LiveSessionsTab({ spaceId }: { spaceId: string }) {
           <LiveSessionCard
             key={room.id}
             room={room}
-            onJoin={(r) => router.push(`/live-room/${r.id}?space=${encodeURIComponent(r.spaceId)}`)}
+            onJoin={(r) => router.push(`/live-room/${r.id}?space=${r.spaceId}`)}
             onEnd={setToEnd}
           />
         ))

@@ -1,5 +1,5 @@
 import { apiRequest, ApiError, isMockMode } from "@/lib/api-client";
-import { GROWTH, memberStore, PLANS } from "../data/mock";
+import { memberStore, PLANS } from "../data/mock";
 import { adminMembersService } from "@/services/admin-members.service";
 import { uploadsService } from "@/services/uploads.service";
 import { paymentsService } from "@/services/payments.service";
@@ -56,12 +56,36 @@ export const membersService = {
     from: string;
     to: string;
   }): Promise<MembersOverview> {
-    // The stats endpoint takes no date range and sends no monthly series,
-    // so the growth chart stays on its mock data.
     const stats = toOverviewStats(await adminMembersService.getStats());
-    return { ...stats, growth: GROWTH, updatedAt: new Date().toISOString() };
+    // The stats endpoint sends no monthly series, so each of the last 12 months is counted from the member list.
+    const now = new Date();
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const start = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (11 - i), 1),
+      );
+      const end = new Date(
+        Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1) - 1,
+      );
+      return {
+        start,
+        end,
+        label: start.toLocaleDateString("en-GB", {
+          month: "short",
+          timeZone: "UTC",
+        }),
+      };
+    });
+    const growth = await Promise.all(
+      months.map(async (m) => ({
+        label: m.label,
+        value: await adminMembersService.countJoined(
+          m.start.toISOString(),
+          m.end.toISOString(),
+        ),
+      })),
+    );
+    return { ...stats, growth, updatedAt: new Date().toISOString() };
   },
-
   async list(f: MemberFilters): Promise<MemberList> {
     // `attention` has no matching API parameter yet, so it is not sent.
     const page = await adminMembersService.listMembers({
