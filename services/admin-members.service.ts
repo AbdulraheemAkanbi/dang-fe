@@ -102,4 +102,13 @@ export const adminMembersService = {
       `/admin/members/${encodeURIComponent(id)}/lift-suspension`,
     );
   },
+
+  /** How many members joined in a date range. Uses the list with a page size of 1, just to read the total. */
+  async countJoined(from: string, to: string): Promise<number> {
+    const page = await http.get("/admin/members", {
+      query: { page: 1, pageSize: 1, joinedFrom: from, joinedTo: to },
+      schema: adminMemberPageSchema,
+    });
+    return page.total;
+  },
 };
