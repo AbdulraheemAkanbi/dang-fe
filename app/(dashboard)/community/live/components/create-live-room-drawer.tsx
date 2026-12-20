@@ -124,8 +124,9 @@ function DrawerBody({ open, space, onClose }: CreateLiveRoomDrawerProps) {
       {
         onSuccess: (room) => {
           onClose();
-          if (room.status === "live")
-            router.push(`/live-room/${room.id}?space=${space.id}`);
+          // "Go Live Now" rooms start a minute after creation: open the room, which waits for the start.
+          if (room.status === "live" || v.mode === "now")
+            router.push(`/live-room/${room.id}?space=${encodeURIComponent(space.id)}`);
           else router.push(`/community/spaces/${space.id}/live-sessions`);
         },
         onError: (e) =>
