@@ -1,7 +1,5 @@
-import { z } from "zod";
 import { adminLiveRoomsService } from "@/services/admin-live-rooms.service";
 import { joinTicketSchema } from "@/services/contracts/inner-circle.contract";
-import { rows, str } from "@/services/contracts/moderation.contract";
 import { http } from "@/services/core/http-client";
 import { adminSpacesService } from "@/services/admin-spaces.service";
 import type {
@@ -144,14 +142,6 @@ export const liveService = {
     const t = await http.post(`/admin/spaces/${enc(spaceId)}/live-rooms/${enc(roomId)}/join`, { schema: joinTicketSchema });
     if (!t.url) throw new Error("This live room has no call link yet.");
     return { url: t.url, token: t.token };
-  },
-
-  /** User ids of members with a raised hand, first raised first (members raise hands through the API). */
-  async raisedHands(spaceId: string, roomId: string): Promise<string[]> {
-    const res = await http.get(`/spaces/${enc(spaceId)}/live-rooms/${enc(roomId)}/hands`, { schema: z.unknown() });
-    return rows(res)
-      .map((h) => str(h, "userId", "user.id", "member.id", "id"))
-      .filter((id): id is string => Boolean(id));
   },
 
   /** Ends a live room, or cancels an upcoming one (the dialog's "Cancel session"). */
