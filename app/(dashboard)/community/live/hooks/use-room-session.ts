@@ -2,6 +2,7 @@
 
 import Daily, { type DailyCall, type DailyParticipant } from "@daily-co/daily-js";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCurrentAdmin } from "@/features/auth/hooks/use-auth";
 import { errorMessage } from "@/services/core/api-error";
 import { formatClock } from "../lib/format-when";
 import type {
@@ -108,6 +109,11 @@ export function ticketFromUrl(roomUrl: string): RoomTicket {
  */
 export function useRoomSession(roomKey: string, getTicket: () => Promise<RoomTicket>) {
   const loadTicket = useEffectEvent(getTicket);
+  // Who you are in the room: the signed-in admin (the token doesn't always carry a name).
+  const admin = useCurrentAdmin().data;
+  const myName = admin?.name;
+  const myAvatar = admin?.avatarUrl;
+  const profile = useEffectEvent(() => ({ name: myName, avatarUrl: myAvatar }));
   const callRef = useRef<DailyCall | null>(null);
   const [state, setState] = useState<CallState>("joining");
   const [error, setError] = useState<string | null>(null);
@@ -175,7 +181,9 @@ export function useRoomSession(roomKey: string, getTicket: () => Promise<RoomTic
       try {
         const ticket = await loadTicket();
         if (cancelled) return;
-        await call.join({ url: ticket.url, token: ticket.token });
+        const me = profile();
+        await call.join({ url: ticket.url, token: ticket.token, ...(me.name ? { userName: me.name } : {}) });
+        console.info("[live-room] joined as", me.name ?? "(no name yet)");
       } catch (e) {
         if (cancelled) return;
         setError(errorMessage(e, "Couldn’t join the live room."));
@@ -193,14 +201,25 @@ export function useRoomSession(roomKey: string, getTicket: () => Promise<RoomTic
     };
   }, [roomKey]);
 
+  // Keep your name and photo in the call in step with the signed-in admin (it may load after joining).
+  useEffect(() => {
+    const call = callRef.current;
+    if (state !== "joined" || !call) return;
+    const local = call.participants().local;
+    if (!local) return;
+    if (myName && local.user_name !== myName) call.setUserName(myName);
+    const data = userData(local);
+    if (myAvatar && data.avatarUrl !== myAvatar) void call.setUserData({ ...data, avatarUrl: myAvatar });
+  }, [state, myName, myAvatar]);
+
 
   const participants: RoomParticipant[] = Object.values(people).map((p) => {
     const audioOn = p.tracks.audio.state === "playable";
     const data = userData(p);
     return {
       id: p.session_id,
-      name: p.user_name || (p.local ? "You" : "Guest"),
-      avatarUrl: data.avatarUrl,
+      name: p.user_name || (p.local ? myName || "You" : "Guest"),
+      avatarUrl: data.avatarUrl ?? (p.local ? myAvatar : undefined),
       role: roleOf(p),
       muted: !audioOn,
       speaking: audioOn && p.session_id === activeId,
@@ -247,7 +266,7 @@ export function useRoomSession(roomKey: string, getTicket: () => Promise<RoomTic
     sendReaction: (emoji: string) => {
       const call = callRef.current;
       if (!call) return;
-      const r: RoomReaction = { id: newId(), emoji, authorName: call.participants().local?.user_name || "You" };
+      const r: RoomReaction = { id: newId(), emoji, authorName: call.participants().local?.user_name || myName || "DANG" };
       // Same shape as the mobile app: the emoji goes in `emoji`, never in `text`.
       call.sendAppMessage({ kind: "reaction", ...r, sentAt: formatClock(), audience: "everyone" }, "*");
       // App messages don't echo back to the sender.
@@ -304,7 +323,7 @@ export function useRoomSession(roomKey: string, getTicket: () => Promise<RoomTic
         id: newId(),
         text: clean,
         audience,
-        authorName: me?.user_name || "DANG",
+        authorName: me?.user_name || myName || "DANG",
         avatarUrl: me ? userData(me).avatarUrl : undefined,
         sentAt: formatClock(),
       };
