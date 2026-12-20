@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { adminLiveRoomsService } from "@/services/admin-live-rooms.service";
 import { joinTicketSchema } from "@/services/contracts/inner-circle.contract";
 import { rows, str } from "@/services/contracts/moderation.contract";
@@ -18,6 +19,7 @@ import type {
 } from "../type";
 
 const EPOCH = new Date(0).toISOString();
+const enc = encodeURIComponent;
 const DEFAULT_LENGTH_MS = 60 * 60_000;
 
 const toPerson = (p: {
@@ -162,11 +164,6 @@ export const liveService = {
       reason: "Cancelled by an admin",
       notifyMembers: true,
     });
-  },
-
-  /** The Daily room URL (with the owner's token) for a live room. */
-  joinRoom(spaceId: string, roomId: string): Promise<{ url: string }> {
-    return adminLiveRoomsService.join(spaceId, roomId);
   },
 
   /** People who can be picked as speakers: the space's members. */

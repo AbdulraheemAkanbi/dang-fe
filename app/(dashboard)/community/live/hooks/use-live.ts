@@ -21,7 +21,7 @@ export const useLiveRooms = (spaceId: string, tab: LiveTab) =>
 
 export const useLiveRoom = (roomId: string, spaceId?: string) =>
   useQuery({
-    queryKey: [...liveKeys.room(roomId), spaceId ?? ""],
+    queryKey: liveKeys.room(roomId, spaceId),
     queryFn: () => liveService.getRoom(roomId, spaceId),
     staleTime: Infinity,
     // While the room hasn't started, check every few seconds so the page joins as soon as it's live.
