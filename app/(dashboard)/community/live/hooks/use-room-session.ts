@@ -22,28 +22,56 @@ export const ROLE_LABEL = {
 
 export type CallState = "joining" | "joined" | "left" | "error";
 
-/** What one chat line looks like on the wire (Daily app message). */
+/**
+ * One chat line on the wire (a Daily app message), shared with the mobile app:
+ * `{ kind: "chat", id, authorName, text }`. We also send `audience`, `avatarUrl` and `sentAt`;
+ * those are optional, so messages from the app work without them.
+ */
 interface ChatPayload {
   kind: "chat";
   id: string;
   text: string;
-  audience: ChatAudience;
   authorName: string;
+  audience?: ChatAudience;
   avatarUrl?: string;
-  sentAt: string;
+  sentAt?: string;
 }
 
-const isChat = (d: unknown): d is ChatPayload =>
-  typeof d === "object" && d !== null && (d as { kind?: unknown }).kind === "chat" && typeof (d as { text?: unknown }).text === "string";
+/** Any `kind: "chat"` app message with some text; the rest of its fields are optional. */
+const isChat = (d: unknown): d is { kind: "chat"; text: string } & Partial<ChatPayload> =>
+  typeof d === "object" && d !== null && (d as { kind?: unknown }).kind === "chat" && typeof (d as { text?: unknown }).text === "string" && Boolean((d as { text: string }).text.trim());
 
-const toMessage = (d: ChatPayload): RoomChatMessage => ({
-  id: d.id,
-  authorName: d.authorName,
-  avatarUrl: d.avatarUrl,
-  text: d.text,
-  sentAt: d.sentAt,
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+/** `fallbackName` is the sender's name in the call, for messages that don't carry `authorName`. */
+const toMessage = (d: { text: string } & Partial<ChatPayload>, fallbackName?: string): RoomChatMessage => ({
+  id: text(d.id) ?? newId(),
+  authorName: text(d.authorName) ?? fallbackName ?? "Guest",
+  avatarUrl: text(d.avatarUrl),
+  text: d.text.trim(),
+  sentAt: text(d.sentAt) ?? formatClock(),
   audience: d.audience === "speakers" ? "speakers" : "everyone",
 });
+
+/** Emoji everyone can send; anything else that arrives still shows. */
+export const REACTIONS = ["👍", "❤️", "😂", "👏", "🔥", "🎉", "😮", "🙏"] as const;
+const REACTION_MS = 4_000;
+
+export interface RoomReaction {
+  id: string;
+  emoji: string;
+  authorName: string;
+}
+
+/** Adds a reaction to the screen and takes it off again after a few seconds. */
+function showReaction(set: (fn: (list: RoomReaction[]) => RoomReaction[]) => void, r: RoomReaction) {
+  set((list) => [...list.slice(-19), r]);
+  setTimeout(() => set((list) => list.filter((x) => x.id !== r.id)), REACTION_MS);
+}
+
+/** `{ kind: "reaction", id, emoji, authorName }`, sent the same way as chat. */
+const isReaction = (d: unknown): d is { kind: "reaction"; emoji: string; id?: string; authorName?: string } =>
+  typeof d === "object" && d !== null && (d as { kind?: unknown }).kind === "reaction" && typeof (d as { emoji?: unknown }).emoji === "string" && Boolean((d as { emoji: string }).emoji.trim());
 
 /** Room owners host; anyone allowed to send audio speaks; the rest listen. */
 function roleOf(p: DailyParticipant): ParticipantRole {
@@ -73,6 +101,10 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [dismissedHands, setDismissedHands] = useState<ReadonlySet<string>>(new Set());
+  /** Reactions on screen now; each leaves after a few seconds. */
+  const [reactions, setReactions] = useState<RoomReaction[]>([]);
+  /** A camera, mic or screen-share problem that doesn't end the call. */
+  const [notice, setNotice] = useState<string | null>(null);
 
   const hands = useQuery({
     queryKey: ["community", "live", "hands", spaceId, detail.id],
@@ -85,7 +117,8 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
   useEffect(() => {
     let cancelled = false;
     // Two instances can overlap briefly while React re-runs effects in development.
-    const call = Daily.createCallObject({ allowMultipleCallInstances: true, videoSource: false, startVideoOff: true, startAudioOff: true });
+    // Join with mic and camera off; people turn them on from the controls.
+    const call = Daily.createCallObject({ allowMultipleCallInstances: true, startVideoOff: true, startAudioOff: true });
     callRef.current = call;
     const sync = () => setPeople({ ...call.participants() });
 
@@ -102,10 +135,25 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
         setError(e?.errorMsg || "The call stopped unexpectedly.");
         setState("error");
       })
+      .on("camera-error", (e) => setNotice(e?.errorMsg?.errorMsg || "Couldn’t use your camera or microphone. Check the browser’s permission for this site."))
+      .on("nonfatal-error", (e) => {
+        if (e?.type === "screen-share-error") setNotice("Couldn’t share your screen. Check the browser’s permission for screen sharing.");
+      })
       .on("active-speaker-change", (e) => setActiveId(e?.activeSpeaker.peerId ?? null))
       .on("app-message", (e) => {
         const d: unknown = e?.data;
-        if (isChat(d)) setMessages((m) => (m.some((x) => x.id === d.id) ? m : [...m, toMessage(d)]));
+        if (e && isReaction(d)) {
+          showReaction(setReactions, {
+            id: text(d.id) ?? newId(),
+            emoji: d.emoji.trim().slice(0, 8),
+            authorName: text(d.authorName) ?? call.participants()[e.fromId]?.user_name ?? "Someone",
+          });
+          return;
+        }
+        if (!e || !isChat(d)) return;
+        const msg = toMessage(d, call.participants()[e.fromId]?.user_name);
+        // Only messages that carry an id can be duplicates.
+        setMessages((m) => (d.id && m.some((x) => x.id === d.id) ? m : [...m, msg]));
       });
 
     void (async () => {
@@ -144,6 +192,8 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
       speaking: audioOn && p.session_id === activeId,
       handRaised: !dismissedHands.has(p.user_id) && (apiHands.has(p.user_id) || data.handRaised === true),
       isSelf: p.local,
+      videoTrack: p.tracks.video.state === "playable" ? p.tracks.video.persistentTrack : undefined,
+      screenTrack: p.tracks.screenVideo.state === "playable" ? p.tracks.screenVideo.persistentTrack : undefined,
     };
   });
 
@@ -156,10 +206,18 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
     listeners: participants.filter((p) => p.role === "listener"),
   };
 
-  /** Remote audio to play (call objects don't play it themselves). */
+  /** Remote audio to play, voices and shared-screen sound (call objects don't play it themselves). */
   const audioTracks = Object.values(people)
-    .filter((p) => !p.local && p.tracks.audio.persistentTrack)
-    .map((p) => ({ id: p.session_id, track: p.tracks.audio.persistentTrack as MediaStreamTrack }));
+    .filter((p) => !p.local)
+    .flatMap((p) => [
+      ...(p.tracks.audio.persistentTrack ? [{ id: `${p.session_id}-mic`, track: p.tracks.audio.persistentTrack }] : []),
+      ...(p.tracks.screenAudio.state === "playable" && p.tracks.screenAudio.persistentTrack
+        ? [{ id: `${p.session_id}-screen`, track: p.tracks.screenAudio.persistentTrack }]
+        : []),
+    ]);
+  const me = Object.values(people).find((p) => p.local);
+  const cameraOn = me?.tracks.video.state === "playable";
+  const sharing = me?.tracks.screenVideo.state === "playable";
 
   const userIdOf = (sessionId: string) => people[sessionId]?.user_id ?? sessionId;
   const dismiss = (sessionIds: string[]) =>
@@ -173,6 +231,29 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
     messages,
     self,
     audioTracks,
+    reactions,
+    sendReaction: (emoji: string) => {
+      const call = callRef.current;
+      if (!call) return;
+      const r: RoomReaction = { id: newId(), emoji, authorName: call.participants().local?.user_name || "You" };
+      call.sendAppMessage({ kind: "reaction", ...r }, "*");
+      // App messages don't echo back to the sender.
+      showReaction(setReactions, { ...r, authorName: "You" });
+    },
+    cameraOn,
+    sharing,
+    notice,
+    clearNotice: () => setNotice(null),
+    toggleCamera: () => {
+      const call = callRef.current;
+      if (call) call.setLocalVideo(!call.localVideo());
+    },
+    toggleScreenShare: () => {
+      const call = callRef.current;
+      if (!call) return;
+      if (sharing) call.stopScreenShare();
+      else call.startScreenShare();
+    },
     toggleMic: () => {
       const call = callRef.current;
       if (call) call.setLocalAudio(!call.localAudio());
