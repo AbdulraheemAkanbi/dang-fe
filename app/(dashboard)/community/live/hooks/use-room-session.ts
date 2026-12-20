@@ -1,7 +1,6 @@
 "use client";
 
 import Daily, { type DailyCall, type DailyParticipant } from "@daily-co/daily-js";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/services/core/api-error";
 import { liveService } from "../api/live.service";
@@ -89,8 +88,8 @@ const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? c
 /**
  * The live room on Daily (audio only). Joins with the owner token from
  * `POST /admin/spaces/{spaceId}/live-rooms/{id}/join`, so the admin can mute and remove people.
- * People come from the call; raised hands come from the API (members raise them in the app) and
- * from Daily user data; chat is Daily app messages, so it reaches the people in the room now and
+ * People come from the call; a raised hand is Daily user data (`setUserData({ handRaised })`,
+ * the same as the mobile app); chat is Daily app messages, so it reaches the people in the room now and
  * has no history for anyone who joins later.
  */
 export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
@@ -106,13 +105,6 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
   /** A camera, mic or screen-share problem that doesn't end the call. */
   const [notice, setNotice] = useState<string | null>(null);
 
-  const hands = useQuery({
-    queryKey: ["community", "live", "hands", spaceId, detail.id],
-    queryFn: () => liveService.raisedHands(spaceId, detail.id),
-    enabled: state === "joined",
-    refetchInterval: 5_000,
-    retry: false,
-  });
 
   useEffect(() => {
     let cancelled = false;
@@ -128,7 +120,15 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
         setState("joined");
       })
       .on("participant-joined", sync)
-      .on("participant-updated", sync)
+      .on("participant-updated", (e) => {
+        const p = e?.participant;
+        if (p) {
+          console.info("[live-room] participant-updated", { sessionId: p.session_id, userId: p.user_id, name: p.user_name, local: p.local, userData: p.userData });
+          // A hand that went down can be shown again next time it goes up.
+          if (!userData(p).handRaised) setDismissedHands((s) => (s.has(p.session_id) ? new Set([...s].filter((id) => id !== p.session_id)) : s));
+        }
+        sync();
+      })
       .on("participant-left", sync)
       .on("left-meeting", () => setState("left"))
       .on("error", (e) => {
@@ -178,7 +178,6 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
     };
   }, [spaceId, detail.id]);
 
-  const apiHands = new Set((hands.data ?? []).filter((id) => !dismissedHands.has(id)));
 
   const participants: RoomParticipant[] = Object.values(people).map((p) => {
     const audioOn = p.tracks.audio.state === "playable";
@@ -190,7 +189,7 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
       role: roleOf(p),
       muted: !audioOn,
       speaking: audioOn && p.session_id === activeId,
-      handRaised: !dismissedHands.has(p.user_id) && (apiHands.has(p.user_id) || data.handRaised === true),
+      handRaised: data.handRaised === true && !dismissedHands.has(p.session_id),
       isSelf: p.local,
       videoTrack: p.tracks.video.state === "playable" ? p.tracks.video.persistentTrack : undefined,
       screenTrack: p.tracks.screenVideo.state === "playable" ? p.tracks.screenVideo.persistentTrack : undefined,
@@ -219,9 +218,7 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
   const cameraOn = me?.tracks.video.state === "playable";
   const sharing = me?.tracks.screenVideo.state === "playable";
 
-  const userIdOf = (sessionId: string) => people[sessionId]?.user_id ?? sessionId;
-  const dismiss = (sessionIds: string[]) =>
-    setDismissedHands((s) => new Set([...s, ...sessionIds.map(userIdOf)]));
+  const dismiss = (sessionIds: string[]) => setDismissedHands((s) => new Set([...s, ...sessionIds]));
 
   return {
     state,
@@ -261,10 +258,15 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
     toggleHand: () => {
       const call = callRef.current;
       const me = call?.participants().local;
-      if (call && me) void call.setUserData({ ...userData(me), handRaised: !userData(me).handRaised });
+      if (!call || !me) return;
+      const next = { ...userData(me), handRaised: !userData(me).handRaised };
+      call
+        .setUserData(next)
+        .then((res) => console.info("[live-room] setUserData", res))
+        .catch((e: unknown) => console.error("[live-room] setUserData failed", e));
     },
     muteUser: (id: string) => callRef.current?.updateParticipant(id, { setAudio: false }),
-    /** Members' hands live on the API, which only lets them lower their own, so this hides it here. */
+    /** Only the person can change their own user data, so the host's "lower" hides it here until it goes down and up again. */
     lowerHand: (id: string) => dismiss([id]),
     lowerAllHands: () => dismiss(raised.map((p) => p.id)),
     muteAllSpeakers: () => {
