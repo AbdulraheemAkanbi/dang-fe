@@ -1,13 +1,11 @@
 "use client";
 
 import Daily, { type DailyCall, type DailyParticipant } from "@daily-co/daily-js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { errorMessage } from "@/services/core/api-error";
-import { liveService } from "../api/live.service";
 import { formatClock } from "../lib/format-when";
 import type {
   ChatAudience,
-  LiveRoomDetail,
   ParticipantRole,
   RoomChatMessage,
   RoomParticipant,
@@ -85,14 +83,31 @@ function userData(p: DailyParticipant): { avatarUrl?: string; handRaised?: boole
 
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `m-${Math.random().toString(36).slice(2)}`);
 
+export interface RoomTicket {
+  url: string;
+  token?: string;
+}
+
+/** A room URL may carry its meeting token as `?t=`; the SDK takes the token separately. */
+export function ticketFromUrl(roomUrl: string): RoomTicket {
+  const u = new URL(roomUrl);
+  const token = u.searchParams.get("t") ?? undefined;
+  u.searchParams.delete("t");
+  return { url: u.toString(), token };
+}
+
 /**
- * The live room on Daily (audio only). Joins with the owner token from
- * `POST /admin/spaces/{spaceId}/live-rooms/{id}/join`, so the admin can mute and remove people.
- * People come from the call; a raised hand is Daily user data (`setUserData({ handRaised })`,
- * the same as the mobile app); chat is Daily app messages, so it reaches the people in the room now and
- * has no history for anyone who joins later.
+ * A live room on Daily, for space live rooms and the event studio alike. Joins with the room's owner
+ * token (space rooms' `/join`, events' `join-token`), so the admin can mute and remove people.
+ * Everything matches the mobile app: people come from `call.participants()`; a raised hand is
+ * `userData.handRaised`; chat and reactions are app messages (`kind: "chat"` / `kind: "reaction"`),
+ * which aren't stored, so anyone who joins later doesn't see earlier ones.
+ *
+ * `roomKey` identifies the room (a new key starts a new call); `getTicket` fetches its Daily URL and
+ * token.
  */
-export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
+export function useRoomSession(roomKey: string, getTicket: () => Promise<RoomTicket>) {
+  const loadTicket = useEffectEvent(getTicket);
   const callRef = useRef<DailyCall | null>(null);
   const [state, setState] = useState<CallState>("joining");
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +173,7 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
 
     void (async () => {
       try {
-        const ticket = await liveService.joinRoom(spaceId, detail.id);
+        const ticket = await loadTicket();
         if (cancelled) return;
         await call.join({ url: ticket.url, token: ticket.token });
       } catch (e) {
@@ -176,7 +191,7 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
         .catch(() => undefined)
         .finally(() => void call.destroy());
     };
-  }, [spaceId, detail.id]);
+  }, [roomKey]);
 
 
   const participants: RoomParticipant[] = Object.values(people).map((p) => {
@@ -233,7 +248,8 @@ export function useRoomSession(detail: LiveRoomDetail, spaceId: string) {
       const call = callRef.current;
       if (!call) return;
       const r: RoomReaction = { id: newId(), emoji, authorName: call.participants().local?.user_name || "You" };
-      call.sendAppMessage({ kind: "reaction", ...r }, "*");
+      // Same shape as the mobile app: the emoji goes in `emoji`, never in `text`.
+      call.sendAppMessage({ kind: "reaction", ...r, sentAt: formatClock(), audience: "everyone" }, "*");
       // App messages don't echo back to the sender.
       showReaction(setReactions, { ...r, authorName: "You" });
     },
