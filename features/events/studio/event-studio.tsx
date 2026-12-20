@@ -1,9 +1,9 @@
 "use client";
 
-import { ExternalLink, Hand, Mic, MicOff, MoreVertical, PhoneOff, ScanFace, Settings, Video, VideoOff } from "lucide-react";
+import { Mic, MicOff, MoreVertical, ScanFace, Settings, Video, VideoOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Logo } from "@/components/layout/logo";
 import { cn } from "@/lib/cn";
@@ -12,9 +12,10 @@ import { formatElapsed } from "../components/format";
 import { errorMessage } from "@/services/core/api-error";
 import { useEndEvent, useEvent, useJoinEventRoom, useRestartEvent } from "../hooks/use-events";
 import type { DangEvent } from "../types";
-import { EndSessionDialog, LeaveMenu, StreamEnded } from "./meeting-stage";
+import { EndSessionDialog, StreamEnded } from "./meeting-stage";
 import { EffectsPanel, IconButton, SettingsDialog, SplitButton, VideoTile, type EffectsState, type NotificationPrefs } from "./studio-ui";
-import { useDailyFrame } from "./use-daily-frame";
+import { RoomStage } from "@/app/(dashboard)/community/live/room/room-stage";
+import { ticketFromUrl, useRoomSession } from "@/app/(dashboard)/community/live/hooks/use-room-session";
 import { useLocalMedia, type LocalMedia } from "./use-local-media";
 
 const SHELL = "fixed inset-0 overflow-y-auto bg-black text-white";
@@ -210,9 +211,9 @@ function useTicker(): number {
 }
 
 /**
- * The live room is Daily's own call screen (Prebuilt) in a frame: cameras, chat, people, screen
- * sharing, recording and host controls all come from Daily. Our bar keeps the timer and the
- * leave / end choice; ending calls `end-live`, which closes the room for everyone.
+ * The live room runs on the Daily SDK with the same room as space live rooms (`RoomStage`): people
+ * grid, chat, reactions, hands, camera and screen share, all in the mobile app's message shapes.
+ * Our bar keeps the timer; ending calls `end-live`, which closes the room for everyone.
  */
 function LiveRoom({ event, roomUrl, onEnded }: { event: DangEvent; roomUrl: string; onEnded: () => void }) {
   const router = useRouter();
@@ -220,11 +221,10 @@ function LiveRoom({ event, roomUrl, onEnded }: { event: DangEvent; roomUrl: stri
   const end = useEndEvent();
   const now = useTicker();
   const [liveSince] = useState(() => Date.now());
-  const [leaveOpen, setLeaveOpen] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const frameBox = useRef<HTMLDivElement>(null);
-  const frame = useDailyFrame(frameBox, roomUrl);
-  const [handsOpen, setHandsOpen] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // `roomUrl` is the join-token's room URL with `?t=token`.
+  const session = useRoomSession(`event:${event.id}:${roomUrl}:${attempt}`, () => Promise.resolve(ticketFromUrl(roomUrl)));
 
   const endSession = () =>
     end.mutate(event.id, {
@@ -236,79 +236,22 @@ function LiveRoom({ event, roomUrl, onEnded }: { event: DangEvent; roomUrl: stri
     });
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3 lg:p-4">
-      <header className="flex flex-wrap items-center gap-3">
+    <div className="flex h-full flex-col bg-[#130B24]">
+      <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-3">
         <Logo size="md" tone="white" />
         <p className="mr-auto min-w-0 truncate text-sm text-white/70">{event.title}</p>
         <span className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 px-3 text-sm">
           <span className="size-2 rounded-full bg-danger" />
           <b>LIVE</b> <span className="tabular-nums">{formatElapsed(now - liveSince)}</span>
         </span>
-        <button
-          type="button"
-          aria-pressed={frame.handRaised}
-          onClick={frame.toggleHand}
-          className={cn(
-            "inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm",
-            frame.handRaised ? "border-[#F5B342] bg-[#F5B342]/15 text-[#F5B342]" : "border-white/15 hover:bg-white/10"
-          )}
-        >
-          <Hand className="size-4" aria-hidden /> {frame.handRaised ? "Lower hand" : "Raise hand"}
-        </button>
-        <div className="relative">
-          <button
-            type="button"
-            aria-expanded={handsOpen}
-            onClick={() => setHandsOpen((o) => !o)}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 px-3 text-sm hover:bg-white/10"
-          >
-            ✋ <span className="tabular-nums">{frame.hands.length}</span>
-            <span className="sr-only">raised hands</span>
-          </button>
-          {handsOpen && (
-            <div className="absolute right-0 top-full z-20 mt-2 w-56 rounded-lg border border-white/15 bg-[#1a1b22] p-2 shadow-lg">
-              <p className="px-2 py-1 text-xs text-white/60">Raised hands</p>
-              {frame.hands.length === 0 ? (
-                <p className="px-2 py-2 text-sm text-white/70">No hands up right now.</p>
-              ) : (
-                <ul>
-                  {frame.hands.map((h) => (
-                    <li key={h.sessionId} className="truncate px-2 py-1.5 text-sm">
-                      ✋ {h.name}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-        <a
-          href={roomUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 px-3 text-sm hover:bg-white/10"
-        >
-          <ExternalLink className="size-4" aria-hidden /> Open in a new tab
-        </a>
-        <button type="button" onClick={() => setLeaveOpen((o) => !o)} className="inline-flex h-10 items-center gap-2 rounded-full bg-danger px-4 text-sm font-medium hover:bg-danger/90">
-          <PhoneOff className="size-4" aria-hidden /> Leave or end
-        </button>
       </header>
-      {frame.error && (
-        <p role="alert" className="rounded-lg bg-danger/20 px-4 py-2.5 text-sm text-red-200">
-          {frame.error}
-        </p>
-      )}
-      {/* Daily's room page is created in here by the SDK (useDailyFrame). */}
-      <div ref={frameBox} aria-label={`${event.title} live room`} className="min-h-0 w-full flex-1 overflow-hidden rounded-xl bg-[#121318]" />
-      <LeaveMenu
-        open={leaveOpen}
-        onClose={() => setLeaveOpen(false)}
-        onLeave={() => router.push("/events/live")}
-        onEnd={() => {
-          setLeaveOpen(false);
-          setConfirmEnd(true);
-        }}
+      <RoomStage
+        session={session}
+        onRetry={() => setAttempt((n) => n + 1)}
+        backLabel="Back to live events"
+        onBack={() => router.push("/events/live")}
+        onLeaveQuietly={() => router.push("/events/live")}
+        onEndRequest={() => setConfirmEnd(true)}
       />
       <EndSessionDialog open={confirmEnd} pending={end.isPending} onCancel={() => setConfirmEnd(false)} onConfirm={endSession} />
     </div>
